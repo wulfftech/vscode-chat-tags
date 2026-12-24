@@ -45,6 +45,12 @@ const MASKED = {
 	'private key on one line': `here ${BEGIN} ${BODY} ${SECRET} ${END} there`,
 	'private key, end lost': `${BEGIN} ${BODY} … ${SECRET}`,
 	'private key, start lost': `… ${BODY} ${SECRET} ${END}`,
+	'password in a database URL': `postgres://app:${SECRET}@db.internal:5432/app`,
+	'password with no user': `redis://:${SECRET}@10.0.0.5:6379`,
+	'password holding an @': `https://user:p@${SECRET}@example.com/path`,
+	'basic auth header': `Authorization: Basic ${Buffer.from(`me:${SECRET}`).toString('base64')}`,
+	'basic auth in JSON': `{"Proxy-Authorization": "Basic ${Buffer.from(`me:${SECRET}`).toString('base64')}"}`,
+	'basic auth on its own': `send basic ${Buffer.from(`me:${SECRET}`).toString('base64')}`,
 	'PGP block': `-----BEGIN ${'PGP PRIVATE KEY BLOCK'}-----\n${SECRET}\n-----END ${'PGP PRIVATE KEY BLOCK'}-----`
 };
 
@@ -52,7 +58,8 @@ for (const [label, input] of Object.entries(MASKED)) {
 	test(`masked: ${label}`, () => {
 		const out = redact(input);
 		assert.ok(out.includes('[redacted]'), out);
-		for (const fragment of [SECRET, BODY, GHP.slice(4)]) {
+		const encoded = Buffer.from(`me:${SECRET}`).toString('base64');
+		for (const fragment of [SECRET, BODY, GHP.slice(4), encoded]) {
 			assert.ok(!out.includes(fragment), out);
 		}
 	});
@@ -68,7 +75,10 @@ const KEPT = [
 	'use Token::Ident here',
 	'Session title: Add a CSV export',
 	'Examples: Waiting for API key / Tests failing on CI',
-	'the text around a key block stays: see above'
+	'the text around a key block stays: see above',
+	'ssh://git@git.example.com:2222/owner/repo.git',
+	'see https://example.com:443/path?to=a@b.example and http://localhost:8080/a@b',
+	'a Basic understanding of the parser, basic formatting only'
 ];
 
 for (const input of KEPT) {

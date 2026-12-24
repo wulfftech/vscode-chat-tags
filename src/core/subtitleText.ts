@@ -25,7 +25,17 @@ export const MAX_TITLE_CHARS = 60;
 // live vault session token in its tool activity and a password in its last request, so
 // the shapes that are unambiguously credentials get masked on the way into a prompt.
 // deliberately small — this is not a scanner, it is a stop on the obvious cases
-const SECRETS: ReadonlyArray<RegExp> = [
+// basic auth is base64 of user:password, which is what tells it from the word 'basic'
+// followed by another one
+function basicAuth(match: string, value: string): string {
+	return /^[\x20-\x7E]*:[\x20-\x7E]*$/.test(Buffer.from(value, 'base64').toString('latin1'))
+		? match.replace(value, '[redacted]')
+		: match;
+}
+
+type Rule = RegExp | [RegExp, string | ((match: string, value: string) => string)];
+
+const SECRETS: ReadonlyArray<Rule> = [
 	// a private key, header to footer. with the footer lost, the rest of that line and any
 	// lines of key body under it
 	/-----BEGIN[^-\n]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END[^-\n]*PRIVATE KEY(?: BLOCK)?-----|[^\n]*(?:\n[A-Za-z0-9+/=]+(?![^\n]))*)/g,
@@ -34,6 +44,9 @@ const SECRETS: ReadonlyArray<RegExp> = [
 	/(?<![A-Za-z0-9+/=…\\\s])[A-Za-z0-9+/=…\\\s]*-----END[^-\n]*PRIVATE KEY(?: BLOCK)?-----/g,
 	// vendor-prefixed keys identify themselves, so they need no surrounding context
 	/\b(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abprs]-|AKIA)[A-Za-z0-9_-]{8,}/g,
+	// the password in scheme://user:password@host, up to the last @ before the path
+	[/(:\/\/[^\s/?#:@"'`]*:)[^\s/?#"'`]+@/g, '$1[redacted]@'],
+	[/\bBasic\s+([A-Za-z0-9+/]{6,}={0,2})/gi, basicAuth],
 	// before the named values, or 'token: Bearer x' loses the word Bearer and keeps x
 	/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi,
 	// a name that says what it holds, then = or : as shell, yaml, headers and json write
@@ -47,7 +60,10 @@ const SECRETS: ReadonlyArray<RegExp> = [
 // applied to the finished prompt rather than field by field, so a new field can't be
 // added later that quietly bypasses it
 export function redact(text: string): string {
-	return SECRETS.reduce((current, pattern) => current.replace(pattern, '[redacted]'), text);
+	return SECRETS.reduce<string>((current, rule) => {
+		const [pattern, replacement] = Array.isArray(rule) ? rule : [rule, '[redacted]'];
+		return current.replace(pattern, replacement as string);
+	}, text);
 }
 
 export function buildStatusPrompt(title: string, exchange: LastExchange): string {

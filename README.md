@@ -260,7 +260,8 @@ So credentials get masked on the way in:
 | `NAME=value`, `name: value`, `"name": "value"` | where the name is, or ends in, `SESSION`, `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL` |
 | Spoken passwords | `pw is …`, `password: …` |
 | Vendor-prefixed keys | `sk-`, `ghp_`, `xox…-`, `AKIA` and friends |
-| Bearer tokens | |
+| Bearer tokens and `Basic` auth | |
+| Passwords in addresses | `scheme://user:password@host`; the user and host stay |
 | Private key blocks | header to footer, or whichever half survived |
 
 Deliberately small. A stop on the obvious shapes, not a scanner. It runs on each message before anything is cut from it, and again on the finished prompt so nothing added later slips past it. What it catches becomes `[redacted]`.
