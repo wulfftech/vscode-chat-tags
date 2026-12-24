@@ -27,8 +27,9 @@ const AUTO_QUEUE_LIMIT = 5;
 // a hung request would otherwise hold the queue forever
 const REQUEST_TIMEOUT_MS = 30_000;
 
-// cheap families first — a subtitle is not worth a frontier model
-const CHEAP_MARKERS = ['mini', 'haiku', 'flash', 'small', 'lite', 'nano', 'turbo'];
+// cheap families first — a subtitle is not worth a frontier model. whole words only:
+// 'gemini' and 'minimax' both contain 'mini'
+const CHEAP_MODEL = /(?<![a-z])(?:mini|haiku|flash|small|lite|nano|turbo)(?![a-z])/i;
 
 // enough opening messages to see the aim past a false start, few enough that a long
 // first prompt still fits comfortably
@@ -334,8 +335,6 @@ async function pickModel(): Promise<vscode.LanguageModelChat | undefined> {
 	if (!models.length) {
 		return undefined;
 	}
-	const cheap = models.find(model =>
-		CHEAP_MARKERS.some(marker => `${model.family} ${model.id}`.toLowerCase().includes(marker))
-	);
+	const cheap = models.find(model => CHEAP_MODEL.test(`${model.family} ${model.id}`));
 	return cheap ?? models[0];
 }
