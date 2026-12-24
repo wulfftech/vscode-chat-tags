@@ -22,7 +22,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const located = resolveSessionDirectories({
 		storageFsPath: context.storageUri?.fsPath,
 		globalStorageFsPath: context.globalStorageUri.fsPath,
-		workspaceFolderUri: vscode.workspace.workspaceFolders?.[0]?.uri.toString()
+		workspaceFolderUri: vscode.workspace.workspaceFolders?.[0]?.uri.toString(),
+		development: context.extensionMode === vscode.ExtensionMode.Development
 	});
 
 	const tags = new TagStore(context.globalState);

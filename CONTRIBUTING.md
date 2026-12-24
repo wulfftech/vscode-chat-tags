@@ -24,7 +24,7 @@ code --extensionDevelopmentPath=. --new-window --folder-uri "file:///d%3A/Code/s
 
 Use `--folder-uri`. Passing a plain folder path alongside `--extensionDevelopmentPath` opens an empty window and silently hands you no workspace sessions at all — no error, no warning, just an empty list and half an hour of your life.
 
-The other one: the Extension Development Host stores under `workspaceStorage/ext-dev`, not the real workspace hash, so the sibling-directory lookup finds nothing while debugging. The extension falls back to matching the open folder against each `workspace.json`. That fallback exists for dev. The sibling path is what runs in production.
+The other one: the Extension Development Host stores under `workspaceStorage/ext-dev`, not the real workspace hash, so the sibling-directory lookup finds nothing while debugging. The extension falls back to matching the open folder against each `workspace.json`, in development mode only: anywhere else a match would list another window's chats. The sibling path is what runs in production, and it is listed and watched whether or not it exists yet. A folder that has never had a chat has no `chatSessions` directory until the first one, and VS Code polls a watched path that is missing until it appears.
 
 Package it:
 

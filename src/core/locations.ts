@@ -77,6 +77,8 @@ export interface ResolveOptions {
 	storageFsPath: string | undefined;
 	globalStorageFsPath: string;
 	workspaceFolderUri: string | undefined;
+	// running from source in an extension development host
+	development?: boolean;
 }
 
 export interface ResolvedLocations {
@@ -91,23 +93,25 @@ export function resolveSessionDirectories(options: ResolveOptions): ResolvedLoca
 	const directories: string[] = [];
 	let workspaceSource: ResolvedLocations['workspaceSource'] = 'none';
 
+	// a folder that has never had a chat has no directory until the first one, so these
+	// are listed and watched whether or not they exist yet
 	const sibling = siblingSessionsDir(options.storageFsPath);
-	if (sibling && fs.existsSync(sibling)) {
+	const userDir = userDirFrom(options.globalStorageFsPath);
+	// only the development host stores somewhere the sibling lookup misses. anywhere else
+	// a folder match would list another window's chats
+	const matched = options.development && userDir && options.workspaceFolderUri && !(sibling && fs.existsSync(sibling))
+		? findSessionsDirByFolder(userDir, options.workspaceFolderUri)
+		: undefined;
+	if (matched) {
+		directories.push(matched);
+		workspaceSource = 'folder-match';
+	} else if (sibling) {
 		directories.push(sibling);
 		workspaceSource = 'sibling';
-	} else {
-		const userDir = userDirFrom(options.globalStorageFsPath);
-		if (userDir && options.workspaceFolderUri) {
-			const matched = findSessionsDirByFolder(userDir, options.workspaceFolderUri);
-			if (matched) {
-				directories.push(matched);
-				workspaceSource = 'folder-match';
-			}
-		}
 	}
 
 	const emptyWindow = emptyWindowSessionsDir(options.globalStorageFsPath);
-	if (emptyWindow && fs.existsSync(emptyWindow)) {
+	if (emptyWindow) {
 		directories.push(emptyWindow);
 	}
 
