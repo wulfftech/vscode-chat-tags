@@ -48,7 +48,7 @@ export interface LastExchange {
 	activity: string[];
 	// a chat parked on a confirmation is waiting for the user, which is worth a subtitle
 	pendingConfirmation?: string;
-	// byte cap stopped the scan early
+	// the file is over the byte cap and only its end was read
 	truncated: boolean;
 	bytesScanned: number;
 }
@@ -98,6 +98,8 @@ interface ScanOptions {
 	// mean walking 98.5% of a file, because response records sit between them — but it
 	// can also mean 0.1%, and an opening read has no reason to pay for the rest
 	stopAfterRequests?: number;
+	// spend the byte cap on the end of the file rather than the start
+	fromEnd?: boolean;
 }
 
 // pass one — classify every line from its first few bytes, keep offsets, parse nothing
@@ -161,12 +163,18 @@ async function scanOffsets(filePath: string, options: ScanOptions): Promise<Offs
 	const handle = await fs.promises.open(filePath, 'r');
 	try {
 		const buffer = Buffer.alloc(CHUNK_BYTES);
-		let position = 0;
-		let lineStart = 0;
+		const from = options.fromEnd ? Math.max(0, (await handle.stat()).size - maxScanBytes) : 0;
+		// a tail read runs to the end of the file, however far that has moved by then
+		const limit = options.fromEnd ? Infinity : maxScanBytes;
+		// starting one byte early means a record beginning exactly at 'from' is kept, and
+		// anything else is the back half of a line and is dropped
+		let position = from > 0 ? from - 1 : 0;
+		let partial = from > 0;
+		let lineStart = position;
 		let head: Buffer = Buffer.alloc(0);
 		let enough = false;
 
-		while (position < maxScanBytes && !enough) {
+		while (position < limit && !enough) {
 			const { bytesRead } = await handle.read(buffer, 0, CHUNK_BYTES, position);
 			if (bytesRead === 0) {
 				break;
@@ -185,7 +193,10 @@ async function scanOffsets(filePath: string, options: ScanOptions): Promise<Offs
 				if (newline === -1) {
 					break;
 				}
-				consider(head, lineStart, chunkStart + newline - lineStart);
+				if (!partial) {
+					consider(head, lineStart, chunkStart + newline - lineStart);
+				}
+				partial = false;
 				head = Buffer.alloc(0);
 				lineStart = chunkStart + newline + 1;
 				cursor = newline + 1;
@@ -198,10 +209,9 @@ async function scanOffsets(filePath: string, options: ScanOptions): Promise<Offs
 			position = enough ? chunkStart + cursor : position + bytesRead;
 		}
 
-		found.bytesScanned = position;
-		if (position >= maxScanBytes) {
-			found.truncated = true;
-		} else if (head.length && !enough) {
+		found.bytesScanned = position - from;
+		found.truncated = from > 0 || position >= limit;
+		if (position < limit && head.length && !enough && !partial) {
 			// a file still being written doesn't end in a newline
 			consider(head, lineStart, position - lineStart);
 		}
@@ -420,8 +430,10 @@ export async function readLastExchange(
 	filePath: string,
 	options: ReadOptions = {}
 ): Promise<LastExchange> {
+	// where a session is now is at its end, so that is what a huge one is read from
 	const offsets = await scanOffsets(filePath, {
-		maxScanBytes: options.maxScanBytes ?? DEFAULT_MAX_SCAN_BYTES
+		maxScanBytes: options.maxScanBytes ?? DEFAULT_MAX_SCAN_BYTES,
+		fromEnd: true
 	});
 	const result: LastExchange = {
 		requestIndex: offsets.responseIndex,
