@@ -4,12 +4,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { scanSessionDeltas } from './deltaScan';
+import { readValue, scanHeader } from './headerScan';
 import { normalisePermissionLevel } from './permissions';
 import { readSelectedModel, SelectedModel } from './sessionModel';
 
-// session files are append-structured jsonl — a kind:0 snapshot then patch records
-// the snapshot goes stale immediately, so titles and counts come from the patch log
-// and only fall back to the header
+// session files are jsonl — a kind:0 snapshot then patch records. the snapshot goes
+// stale immediately, so titles and counts come from the patch log first and the header
+// second. vs code folds the log back into a new snapshot once it passes 1024 entries, so
+// the header of a long chat holds everything that happened before that
 // last-activity is the file mtime, which stays right regardless of format churn
 
 export type ActivityState = 'active' | 'recent' | 'idle';
@@ -93,11 +95,6 @@ async function probeFirstLine(filePath: string, maxBytes: number): Promise<First
 	}
 }
 
-// reads just the first line — session files reach tens of megabytes
-export async function readFirstLine(filePath: string, maxBytes = HEADER_PREFIX_BYTES): Promise<string> {
-	return (await probeFirstLine(filePath, maxBytes)).text;
-}
-
 interface HeaderFields {
 	sessionId?: string;
 	customTitle?: string;
@@ -106,6 +103,8 @@ interface HeaderFields {
 	requestCount: number;
 	permissionLevel?: string;
 	model?: SelectedModel;
+	// the newest prompt size among the requests the header holds
+	promptTokens?: number;
 	parseError?: string;
 }
 
@@ -118,6 +117,19 @@ function firstRequestText(header: any): string | undefined {
 		const text: unknown = request?.message?.text;
 		if (typeof text === 'string' && text.trim()) {
 			return text.trim();
+		}
+	}
+	return undefined;
+}
+
+function lastPromptTokens(requests: any): number | undefined {
+	if (!Array.isArray(requests)) {
+		return undefined;
+	}
+	for (let i = requests.length - 1; i >= 0; i--) {
+		const tokens = requests[i]?.promptTokens;
+		if (typeof tokens === 'number') {
+			return tokens;
 		}
 	}
 	return undefined;
@@ -143,7 +155,8 @@ export function parseSessionHeader(line: string): HeaderFields {
 			createdAt: typeof header.creationDate === 'number' ? header.creationDate : 0,
 			requestCount: Array.isArray(header.requests) ? header.requests.length : 0,
 			permissionLevel: normalisePermissionLevel(header.inputState?.permissionLevel),
-			model: readSelectedModel(header.inputState?.selectedModel)
+			model: readSelectedModel(header.inputState?.selectedModel),
+			promptTokens: lastPromptTokens(header.requests)
 		};
 	} catch (error) {
 		return {
@@ -154,145 +167,66 @@ export function parseSessionHeader(line: string): HeaderFields {
 	}
 }
 
-function extractStringField(text: string, key: string): string | undefined {
-	const match = new RegExp(`"${key}":"((?:[^"\\\\]|\\\\.)*)"`).exec(text);
-	if (!match) {
-		return undefined;
-	}
-	try {
-		return JSON.parse(`"${match[1]}"`);
-	} catch {
-		return undefined;
-	}
-}
+// how far into a header's values it is worth reading for each field
+const MAX_FIELD_BYTES = 64 * 1024;
+const MAX_STATE_BYTES = 1024 * 1024;
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+// the title only wants the first thing asked, so the search for it stops early
+const TITLE_REQUESTS = 5;
 
-function extractNumberField(text: string, key: string): number | undefined {
-	const match = new RegExp(`"${key}":(-?\\d+(?:\\.\\d+)?)`).exec(text);
-	return match ? Number(match[1]) : undefined;
-}
-
-const REQUESTS_ARRAY_KEY = Buffer.from('"requests":[', 'utf8');
-// a genuine fork can run into real megabytes of embedded history — this is a ceiling
-// against a pathological file, not a limit anyone with real data should reach. same
-// reasoning as the ceiling in archiveSeed.ts, against a different store
-const MAX_HEADER_SCAN_BYTES = 64 * 1024 * 1024;
-const HEADER_SCAN_CHUNK_BYTES = 256 * 1024;
-
-const QUOTE_BYTE = 0x22;
-const BACKSLASH_BYTE = 0x5C;
-const OPEN_BRACE_BYTE = 0x7B;
-const CLOSE_BRACE_BYTE = 0x7D;
-const OPEN_BRACKET_BYTE = 0x5B;
-const CLOSE_BRACKET_BYTE = 0x5D;
-
-// counts the top-level elements of the header's requests array without parsing any of
-// them. vs code writes 'requests' as the last field of the header object, so the key
-// search only ever has to look past vs code's own short metadata fields — nothing a
-// user typed sits ahead of it. counting still means walking every byte of the array,
-// since that is the only way to know how many elements it holds, but nothing is ever
-// turned into a string: only structural bytes are inspected, exactly like deltaScan
-async function countHeaderRequests(filePath: string): Promise<{ count: number; complete: boolean }> {
+// vs code writes a fork, and rewrites a long chat, as one giant kind:0 line. the strict
+// parse above always throws on it once the header outgrows the prefix cap, and a session
+// with zero requests and no title is exactly what listSessions treats as opened-but-never-
+// used — so the line is walked instead, and only the values wanted are read out of it
+async function scanOversizedHeader(filePath: string): Promise<HeaderFields> {
+	const scan = await scanHeader(filePath);
 	const handle = await fs.promises.open(filePath, 'r');
 	try {
-		const buffer = Buffer.allocUnsafe(HEADER_SCAN_CHUNK_BYTES);
-		let position = 0;
-		let tail = Buffer.alloc(0);
-		let depth = 0; // 0 before the array starts, 1 once inside it and no deeper
-		let inString = false;
-		let escaped = false;
-		let count = 0;
+		const title = await readValue(handle, scan.customTitle, MAX_FIELD_BYTES);
+		const customTitle = typeof title === 'string' ? title.trim() || undefined : undefined;
+		const sessionId = await readValue(handle, scan.sessionId, MAX_FIELD_BYTES);
+		const createdAt = await readValue(handle, scan.creationDate, MAX_FIELD_BYTES);
 
-		while (position < MAX_HEADER_SCAN_BYTES) {
-			const { bytesRead } = await handle.read(buffer, 0, HEADER_SCAN_CHUNK_BYTES, position);
-			if (bytesRead === 0) {
-				return { count, complete: false };
-			}
-			position += bytesRead;
-			let chunk: Buffer = buffer.subarray(0, bytesRead);
-
-			if (depth === 0) {
-				const hay = tail.length ? Buffer.concat([tail, chunk]) : chunk;
-				const at = hay.indexOf(REQUESTS_ARRAY_KEY);
-				if (at === -1) {
-					// keep enough of this chunk to bridge a key split across the next read
-					const keep = Math.min(hay.length, REQUESTS_ARRAY_KEY.length - 1);
-					tail = Buffer.from(hay.subarray(hay.length - keep));
-					continue;
-				}
-				tail = Buffer.alloc(0);
-				chunk = hay.subarray(at + REQUESTS_ARRAY_KEY.length);
-				depth = 1; // the '[' is already consumed by the key match
-			}
-
-			for (let i = 0; i < chunk.length; i++) {
-				const byte = chunk[i]!;
-				if (escaped) {
-					escaped = false;
-					continue;
-				}
-				if (inString) {
-					if (byte === BACKSLASH_BYTE) {
-						escaped = true;
-					} else if (byte === QUOTE_BYTE) {
-						inString = false;
-					}
-					continue;
-				}
-				if (byte === QUOTE_BYTE) {
-					inString = true;
-				} else if (byte === OPEN_BRACE_BYTE) {
-					if (depth === 1) {
-						count++;
-					}
-					depth++;
-				} else if (byte === OPEN_BRACKET_BYTE) {
-					depth++;
-				} else if (byte === CLOSE_BRACE_BYTE || byte === CLOSE_BRACKET_BYTE) {
-					depth--;
-					if (depth === 0) {
-						return { count, complete: true };
-					}
-				}
+		let firstRequest: string | undefined;
+		for (const request of scan.requests.slice(0, TITLE_REQUESTS)) {
+			const text = await readValue(handle, request.text, MAX_TEXT_BYTES);
+			if (typeof text === 'string' && text.trim()) {
+				firstRequest = text.trim();
+				break;
 			}
 		}
-		return { count, complete: false };
+
+		// past the ceiling the newest requests were never reached, so any size is an old one
+		let promptTokens: number | undefined;
+		for (let i = scan.requests.length - 1; scan.complete && promptTokens === undefined && i >= 0; i--) {
+			const tokens = await readValue(handle, scan.requests[i]!.promptTokens, MAX_FIELD_BYTES);
+			promptTokens = typeof tokens === 'number' ? tokens : undefined;
+		}
+
+		const count = scan.requests.length;
+		let parseError: string | undefined;
+		if (!customTitle && count === 0) {
+			parseError = 'oversized header carried neither a recognisable title nor a countable request';
+		} else if (!scan.complete) {
+			// the row will still show up — count is a lower bound the moment any request has
+			// started — but it is worth a log line rather than a number quietly under-reporting
+			parseError = `oversized header — request count stopped at the scan cap, ${count} counted so far`;
+		}
+
+		return {
+			sessionId: typeof sessionId === 'string' ? sessionId : undefined,
+			customTitle,
+			firstRequestText: firstRequest,
+			createdAt: typeof createdAt === 'number' ? createdAt : 0,
+			requestCount: count,
+			permissionLevel: normalisePermissionLevel(await readValue(handle, scan.permissionLevel, MAX_FIELD_BYTES)),
+			model: readSelectedModel(await readValue(handle, scan.selectedModel, MAX_STATE_BYTES)),
+			promptTokens,
+			parseError
+		};
 	} finally {
 		await handle.close();
 	}
-}
-
-// vs code writes a forked session as one giant kind:0 line — the whole source
-// conversation embedded in the header, rather than the near-empty stub every other
-// session starts from. the strict parse above always throws on it once the header
-// outgrows the prefix cap, and a session with zero requests and no title is exactly
-// what listSessions already treats as opened-but-never-used, so a large fork was
-// vanishing from the list rather than merely losing its title. customTitle and
-// creationDate sit within the first few hundred bytes regardless of how huge the
-// requests array gets, so they come off the same prefix the strict parse already read
-async function scanOversizedHeader(filePath: string, prefixText: string): Promise<HeaderFields> {
-	const customTitle = extractStringField(prefixText, 'customTitle');
-	const sessionId = extractStringField(prefixText, 'sessionId');
-	const createdAt = extractNumberField(prefixText, 'creationDate') ?? 0;
-	const { count, complete } = await countHeaderRequests(filePath);
-
-	let parseError: string | undefined;
-	if (!customTitle && count === 0) {
-		parseError = 'oversized header carried neither a recognisable title nor a countable request';
-	} else if (!complete) {
-		// the row will still show up — count is a lower bound the moment any request has
-		// started — but it is worth a log line rather than a number quietly under-reporting
-		parseError = `oversized header — request count stopped at the scan cap, ${count} counted so far`;
-	}
-
-	return {
-		sessionId,
-		customTitle,
-		createdAt,
-		requestCount: count,
-		firstRequestText: undefined,
-		permissionLevel: undefined,
-		parseError
-	};
 }
 
 // a store of several hundred sessions used to fan out over every file at once, each
@@ -336,7 +270,7 @@ export async function readSession(filePath: string): Promise<ChatSessionInfo> {
 	const { text: headerLine, truncated } = await probeFirstLine(filePath, HEADER_PREFIX_BYTES);
 	let header = parseSessionHeader(headerLine);
 	if (header.parseError && truncated) {
-		header = await scanOversizedHeader(filePath, headerLine);
+		header = await scanOversizedHeader(filePath);
 	}
 	const deltas = await scanSessionDeltas(filePath);
 
@@ -372,14 +306,12 @@ export async function readSession(filePath: string): Promise<ChatSessionInfo> {
 		// unlike the title, the header value here is live at creation and only goes stale
 		// once the picker moves, which is exactly what the delta carries
 		permissionLevel: deltas.permissionLevel ?? header.permissionLevel ?? 'default',
-		// same bargain, one field over. an oversized header has no model to offer at all —
-		// vs code writes inputState after the requests array, so a fork's embedded history
-		// pushes it past the prefix cap — and a delta is the only route there
+		// same bargain, one field over
 		model: deltas.model ?? header.model,
 		// a truncated scan read the *start* of a long file, so its newest prompt size is
 		// an old one. an old context reading is worse than none: it would say a chat is
 		// a tenth full when it is nearly out of room
-		promptTokens: deltas.truncated ? undefined : deltas.promptTokens,
+		promptTokens: deltas.truncated ? undefined : deltas.promptTokens ?? header.promptTokens,
 		filePath,
 		fileSize: stat.size,
 		parseError: header.parseError

@@ -2,13 +2,15 @@
 // Copyright (C) 2026 WulffTech
 
 import * as fs from 'fs';
-import { readFirstLine } from './sessions';
+import { HeaderRequest, HeaderScan, readValue, scanHeader } from './headerScan';
 import { redact } from './subtitleText';
 
 // the parts of a session worth feeding a model: the last request/response pair, which
 // says where the session is now, and the opening messages, which say what it set out to do
 //
-// it is not at the end of the file. response parts stream in as separate records *after*
+// history vs code has folded back into the header line is read from there, for whatever
+// the appends don't cover. in the appends
+// the last request is not at the end of the file. response parts stream in as separate records *after*
 // the request that owns them, so measured across 45 real sessions the last whole-request
 // append sat between 5 kb and 4.1 mb before eof. reading the tail finds responses with no
 // message attached.
@@ -56,6 +58,8 @@ export interface LastExchange {
 interface Span {
 	start: number;
 	length: number;
+	// elements of one request's response inside the header line, rather than a record
+	parts?: { start: number; length: number }[];
 }
 
 const RECORD_HEAD = /^\{"kind":(\d+),"k":\[([^\]]*)\]/;
@@ -222,7 +226,29 @@ async function scanOffsets(filePath: string, options: ScanOptions): Promise<Offs
 	return found;
 }
 
+// the trailing parts of a header response, newest kept, as though they were one record
+async function readParts(handle: fs.promises.FileHandle, parts: Span[]): Promise<any> {
+	const values: unknown[] = [];
+	let budget = PARSE_BUDGET_BYTES;
+	let proseChars = 0;
+	for (let i = parts.length - 1; i >= 0 && budget > 0 && proseChars < MAX_ASSISTANT_CHARS; i--) {
+		const part: any = await readValue(handle, parts[i], budget);
+		if (part === undefined) {
+			continue; // bigger than what is left to spend, usually a tool's output
+		}
+		budget -= parts[i]!.length;
+		if (!part?.kind && typeof part?.value === 'string') {
+			proseChars += part.value.length;
+		}
+		values.unshift(part);
+	}
+	return { v: values };
+}
+
 async function readSpan(handle: fs.promises.FileHandle, span: Span): Promise<any> {
+	if (span.parts) {
+		return readParts(handle, span.parts);
+	}
 	const buffer = Buffer.alloc(span.length);
 	await handle.read(buffer, 0, span.length, span.start);
 	try {
@@ -357,26 +383,23 @@ export interface OpeningMessages {
 	bytesScanned: number;
 }
 
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
+async function headerText(handle: fs.promises.FileHandle, request: HeaderRequest): Promise<string | undefined> {
+	const text = await readValue(handle, request.text, MAX_TEXT_BYTES);
+	return typeof text === 'string' ? text : undefined;
+}
+
+// a header response takes the place of the records that would have carried it
+function headerResponse(header: HeaderScan, index: number): Span[] {
+	const parts = header.requests[index]?.parts;
+	return parts?.length ? [{ start: 0, length: 0, parts }] : [];
+}
+
 // how many appends to walk for a given number of wanted messages. retries and terminal
 // notifications are requests too, and they cluster, so the allowance is generous
 const OPENING_APPEND_RATIO = 3;
 const MAX_OPENING_CHARS = 500;
-
-// the header carries the first request or three before the append log takes over
-function headerRequestTexts(line: string): string[] {
-	try {
-		const record = JSON.parse(line);
-		const requests = record?.kind === 0 ? record?.v?.requests : undefined;
-		if (!Array.isArray(requests)) {
-			return [];
-		}
-		return requests
-			.map((request: any) => request?.message?.text)
-			.filter((text: unknown): text is string => typeof text === 'string');
-	} catch {
-		return [];
-	}
-}
 
 // what the session set out to do, which is a different question from where it is now
 export async function readOpeningMessages(
@@ -384,10 +407,27 @@ export async function readOpeningMessages(
 	count: number,
 	options: ReadOptions = {}
 ): Promise<OpeningMessages> {
-	const candidates: string[] = headerRequestTexts(await readFirstLine(filePath));
 	const wanted = count * OPENING_APPEND_RATIO;
+	const candidates: string[] = [];
 	let truncated = false;
 	let bytesScanned = 0;
+
+	// the header holds the oldest of the history, so it is asked first
+	const header = await scanHeader(filePath);
+	const headerHandle = await fs.promises.open(filePath, 'r');
+	try {
+		for (const request of header.requests) {
+			const text = await headerText(headerHandle, request);
+			if (text !== undefined) {
+				candidates.push(text);
+				if (candidates.filter(substantive).length >= count) {
+					break;
+				}
+			}
+		}
+	} finally {
+		await headerHandle.close();
+	}
 
 	if (candidates.filter(substantive).length < count) {
 		const offsets = await scanOffsets(filePath, {
@@ -442,6 +482,17 @@ export async function readLastExchange(
 		bytesScanned: offsets.bytesScanned
 	};
 
+	// walked only when the appends do not hold the whole answer. a walk that stopped at
+	// the ceiling never reached the newest requests, so it offers nothing
+	let walked: HeaderScan | undefined;
+	const header = async (): Promise<HeaderScan> => {
+		if (!walked) {
+			const scan = await scanHeader(filePath);
+			walked = scan.complete ? scan : { ...scan, requests: [] };
+		}
+		return walked;
+	};
+
 	const handle = await fs.promises.open(filePath, 'r');
 	try {
 		// newest first, stopping at the first thing a person actually typed. there is no
@@ -449,24 +500,39 @@ export async function readLastExchange(
 		// walked past, and no 'Last request' line at all beats one the model reads as intent
 		let best: string | undefined;
 		let newest = true;
+		const offer = (text: unknown, systemInitiated: boolean): boolean => {
+			if (typeof text !== 'string' || !text.trim()) {
+				return false;
+			}
+			if (newest) {
+				result.systemInitiated = systemInitiated;
+				newest = false;
+			}
+			if (systemInitiated || !substantive(text)) {
+				return false;
+			}
+			best = text;
+			return true;
+		};
 
 		outer:
 		for (let i = offsets.requests.length - 1; i >= 0; i--) {
 			const record = await readSpan(handle, offsets.requests[i]!);
 			const entries: any[] = Array.isArray(record?.v) ? record.v : [];
 			for (let j = entries.length - 1; j >= 0; j--) {
-				const request = entries[j];
-				const text = request?.message?.text;
-				if (typeof text !== 'string' || !text.trim()) {
-					continue;
-				}
-				if (newest) {
-					result.systemInitiated = Boolean(request?.isSystemInitiated);
-					newest = false;
-				}
-				if (!request?.isSystemInitiated && substantive(text)) {
-					best = text;
+				if (offer(entries[j]?.message?.text, Boolean(entries[j]?.isSystemInitiated))) {
 					break outer;
+				}
+			}
+		}
+
+		if (best === undefined) {
+			const requests = (await header()).requests;
+			for (let i = requests.length - 1; i >= 0; i--) {
+				const request = requests[i]!;
+				const flag = await readValue(handle, request.isSystemInitiated, MAX_TEXT_BYTES);
+				if (offer(await headerText(handle, request), flag === true)) {
+					break;
 				}
 			}
 		}
@@ -475,12 +541,33 @@ export async function readLastExchange(
 			result.userText = clamp(best, MAX_USER_CHARS);
 		}
 
-		const harvest = await harvestResponses(handle, offsets.responses);
+		let latest = offsets.responses;
+		let previous = offsets.previous;
+		let harvest = await harvestResponses(handle, latest);
 		// a turn that ends on tool calls has no prose of its own, and a terminal
 		// notification gets no answer at all — the last sentence the assistant wrote is
 		// still the best description of where the session is. activity stays current
-		if (!harvest.prose.length && offsets.previous.length) {
-			const earlier = await harvestResponses(handle, offsets.previous);
+		if (!harvest.prose.length) {
+			const scan = await header();
+			let index = offsets.responseIndex;
+			let answered = scan.requests.length - 1;
+			while (answered >= 0 && !scan.requests[answered]!.parts.length) {
+				answered--;
+			}
+			if (index >= 0 && index >= answered) {
+				// appends can add to a response the header already holds part of
+				latest = [...headerResponse(scan, index), ...latest];
+				previous = [...headerResponse(scan, index - 1), ...previous];
+			} else if (answered >= 0) {
+				index = answered;
+				latest = headerResponse(scan, index);
+				previous = headerResponse(scan, index - 1);
+			}
+			result.requestIndex = index;
+			harvest = await harvestResponses(handle, latest);
+		}
+		if (!harvest.prose.length && previous.length) {
+			const earlier = await harvestResponses(handle, previous);
 			harvest.prose = earlier.prose;
 			harvest.confirmation = harvest.confirmation ?? earlier.confirmation;
 		}

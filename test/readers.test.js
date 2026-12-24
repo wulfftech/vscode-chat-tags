@@ -114,6 +114,69 @@ test('opening messages come from the header and then the appends', async t => {
 	assert.deepStrictEqual(messages, ['port the parser to rust', 'now add tests']);
 });
 
+// ── a session vs code has rewritten as one line ──────────────────────────────
+
+// past 1024 log entries the file becomes a single kind:0 line holding everything, with
+// inputState ahead of the requests. padding takes the line over the strict parse cap
+const rewritten = (requests, extra = {}) => s.header({
+	inputState: s.inputState('autopilot', 'Picked Model', 2000,
+		{ inputText: 'z'.repeat(600_000) }),
+	requests,
+	...extra
+});
+
+const history = [
+	s.turn('add a csv export', 'which columns? "all of them" \\ or some'),
+	s.turn('only the visible ones', 'exporting the visible columns', {
+		promptTokens: 420,
+		response: [
+			{ kind: 'toolInvocationSerialized', pastTenseMessage: { value: 'Read export.ts' } },
+			{ value: 'exporting the visible columns' }
+		]
+	}),
+	s.turn('ok', 'done, the tests pass')
+];
+
+test('a rewritten session keeps its permission level, model, size and title', async t => {
+	const info = await readSession(s.write(t, [rewritten(history)]));
+	assert.strictEqual(info.permissionLevel, 'autopilot');
+	assert.deepStrictEqual(info.model, { name: 'Picked Model', maxInputTokens: 2000 });
+	assert.strictEqual(info.promptTokens, 420);
+	assert.strictEqual(info.requestCount, 3);
+	assert.deepStrictEqual([info.title, info.titleSource], ['add a csv export', 'firstRequest']);
+	assert.strictEqual(info.parseError, undefined);
+});
+
+for (const [name, header] of [['short', s.header({ requests: history })], ['oversized', rewritten(history)]]) {
+	test(`the status of a rewritten session is read from its ${name} header`, async t => {
+		const exchange = await readLastExchange(s.write(t, [header]));
+		assert.strictEqual(exchange.userText, 'only the visible ones');
+		assert.strictEqual(exchange.assistantText, 'done, the tests pass');
+		assert.strictEqual(exchange.requestIndex, 2);
+	});
+
+	test(`the task of a rewritten session is read from its ${name} header`, async t => {
+		const file = s.write(t, [header, s.append('now add tests')]);
+		const { messages } = await readOpeningMessages(file, 3);
+		assert.deepStrictEqual(messages,
+			['add a csv export', 'only the visible ones', 'now add tests']);
+	});
+}
+
+test('appends after a rewrite add to the history the header holds', async t => {
+	// a new request with no answer yet: the last answer is still in the header
+	const asked = await readLastExchange(s.write(t, [rewritten(history), s.append('now add tests')]));
+	assert.deepStrictEqual([asked.userText, asked.assistantText], ['now add tests', 'done, the tests pass']);
+
+	// more parts for a response the header holds the start of
+	const growing = await readLastExchange(s.write(t, [
+		rewritten(history.slice(0, 2)),
+		s.respond(1, [{ kind: 'toolInvocationSerialized', pastTenseMessage: { value: 'Ran the tests' } }])
+	]));
+	assert.strictEqual(growing.assistantText, 'exporting the visible columns');
+	assert.deepStrictEqual(growing.activity, ['Read export.ts', 'Ran the tests']);
+});
+
 // ── live state ───────────────────────────────────────────────────────────────
 
 test('a turn is working, then waiting, then over', async t => {
