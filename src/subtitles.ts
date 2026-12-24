@@ -2,6 +2,7 @@
 // Copyright (C) 2026 WulffTech
 
 import * as vscode from 'vscode';
+import { RetryLedger } from './core/retrySchedule';
 import { readLastExchange, readOpeningMessages } from './core/sessionContent';
 import {
 	GenerationMode,
@@ -69,6 +70,8 @@ export class SubtitleService implements vscode.Disposable {
 	private declined = false;
 	// no provider signed in. the automatic sweep would otherwise re-select every 20s
 	private noModel = false;
+	// what the sweep has tried and failed, so it backs off instead of asking again
+	private readonly retries = new RetryLedger();
 	private readonly startedAt = Date.now();
 	private readonly listener: vscode.Disposable;
 	private models: ModelChoice[] = [];
@@ -154,6 +157,9 @@ export class SubtitleService implements vscode.Disposable {
 			if ((meta.subtitleUpdatedAt ?? 0) >= target.lastActivityAt) {
 				continue;
 			}
+			if (!this.retries.due(target.sessionId, target.lastActivityAt, now)) {
+				continue;
+			}
 			this.lastAutoAt = now;
 			// a status line the user asked for stays a status line, whatever the setting says
 			this.request(target, false, meta.subtitleMode ?? preferences.mode);
@@ -173,6 +179,7 @@ export class SubtitleService implements vscode.Disposable {
 					await this.generate(entry);
 				} catch (error) {
 					this.report(error, entry.explicit);
+					this.noteFailure(entry);
 				} finally {
 					this.generating.delete(entry.target.sessionId);
 					this._onDidChange.fire();
@@ -201,6 +208,8 @@ export class SubtitleService implements vscode.Disposable {
 		if (!material) {
 			if (explicit) {
 				void vscode.window.showInformationMessage('Nothing in that session to summarise yet.');
+			} else {
+				this.retries.giveUp(target.sessionId, target.lastActivityAt);
 			}
 			return;
 		}
@@ -228,6 +237,7 @@ export class SubtitleService implements vscode.Disposable {
 			const answer = entry.mode === 'title' ? tidyTitle(raw) : tidy(raw);
 			if (!answer) {
 				this.log.appendLine(`[${entry.mode}] ${target.sessionId} produced nothing usable from ${model.id}`);
+				this.noteFailure(entry);
 				return;
 			}
 
@@ -235,6 +245,7 @@ export class SubtitleService implements vscode.Disposable {
 				await this.tags.setTitle(target.sessionId, answer, 'llm');
 			} else {
 				await this.tags.setSubtitle(target.sessionId, answer, 'llm', entry.mode);
+				this.retries.succeeded(target.sessionId);
 			}
 			this.log.appendLine(
 				`[${entry.mode}] ${target.sessionId} via ${model.id} (${bytesScanned} bytes scanned): ${answer}`
@@ -242,6 +253,13 @@ export class SubtitleService implements vscode.Disposable {
 		} finally {
 			clearTimeout(timer);
 			source.dispose();
+		}
+	}
+
+	// only the sweep is held back. a person pressing the button again is asking again
+	private noteFailure({ target, explicit }: QueueEntry): void {
+		if (!explicit) {
+			this.retries.failed(target.sessionId, target.lastActivityAt, Date.now());
 		}
 	}
 

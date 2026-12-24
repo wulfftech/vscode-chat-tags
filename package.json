@@ -237,6 +237,7 @@
 	"scripts": {
 		"compile": "tsc -p ./",
 		"watch": "tsc -watch -p ./",
+		"test": "tsc -p ./ && node --test test/*.test.js",
 		"probe": "node scripts/probe.mjs",
 		"probe:exchange": "node scripts/probe-exchange.mjs",
 		"probe:archive": "node scripts/probe-archive.mjs",
