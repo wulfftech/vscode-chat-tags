@@ -699,19 +699,25 @@
 		row.querySelectorAll('.row-actions').forEach(node => { node.style.display = 'none'; });
 
 		const input = document.createElement('input');
+		const before = spec.current(session);
 		input.type = 'text';
 		input.className = 'row-input ' + field + '-input';
-		input.value = spec.current(session);
+		input.value = before;
 		input.placeholder = spec.placeholder(session);
 		input.spellcheck = false;
 
 		const commit = save => {
 			if (editingSubtitleFor !== session.sessionId) { return; }
 			editingSubtitleFor = null;
-			if (save) {
+			if (!save) {
+				render();
+			} else if (input.value.trim() !== before.trim()) {
 				send({ type: spec.message, sessionId: session.sessionId, text: input.value });
 			} else {
-				render();
+				// saving what was already there would mark it as typed by hand, and the
+				// host has nothing to send back, so the line is redrawn from here
+				renderHeld = true;
+				releaseSoon();
 			}
 		};
 		input.addEventListener('keydown', event => {

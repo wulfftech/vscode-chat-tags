@@ -37,6 +37,27 @@ function pane(settings) {
 	return { page, row, shown, settingsPanel, field };
 }
 
+for (const [line, button] of [['title', 'Edit title'], ['subtitle', 'Edit subtitle']]) {
+	test(`leaving the ${line} editor without a change saves nothing`, () => {
+		const { page, row } = pane();
+		const open = () => page.click(row('a').querySelectorAll('.edit').find(node => node.title === button));
+		for (const leave of [input => input.blur(), input => page.key(input, 'Enter')]) {
+			open();
+			const input = row('a').querySelector('.row-input');
+			leave(input);
+			page.tick();
+			assert.deepStrictEqual(page.sent, []);
+			assert.strictEqual(row('a').querySelector('.row-input'), null, 'the line is drawn again');
+		}
+		open();
+		const input = row('a').querySelector('.row-input');
+		page.type(input, 'my words');
+		page.key(input, 'Enter');
+		assert.strictEqual(page.sent.length, 1);
+		assert.strictEqual(page.sent[0].text, 'my words');
+	});
+}
+
 test('a repaint waits for an open row menu, and lands once it closes', () => {
 	const { page, row, shown } = pane();
 	page.emit(row('a'), 'contextmenu');
