@@ -290,13 +290,16 @@ export class TagStore {
 		sessionId: string,
 		subtitle: string | undefined,
 		source: 'manual' | 'llm',
-		mode?: SubtitleMode
+		mode?: SubtitleMode,
+		// for a generated line, the mtime of the file it was read from. stamping the time it
+		// was written would hide whatever was appended while the model was answering
+		contentAt?: number
 	): Promise<void> {
 		const kept = subtitle?.trim();
 		await this.patchMeta(sessionId, {
 			subtitle: kept ? kept : undefined,
 			subtitleSource: kept ? source : undefined,
-			subtitleUpdatedAt: kept ? Date.now() : undefined,
+			subtitleUpdatedAt: kept ? (contentAt ?? Date.now()) : undefined,
 			// a hand-edit leaves the mode alone — the sweep skips manual subtitles anyway, and
 			// clearing it would lose which kind of line the session had if it ever goes back
 			subtitleMode: kept ? (mode ?? this.meta(sessionId).subtitleMode) : undefined

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 WulffTech
 
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { RetryLedger } from './core/retrySchedule';
 import { readLastExchange, readOpeningMessages } from './core/sessionContent';
@@ -193,6 +194,12 @@ export class SubtitleService implements vscode.Disposable {
 
 	private async generate(entry: QueueEntry): Promise<void> {
 		const { target, explicit } = entry;
+		// a line typed by hand outranks the sweep, whether it arrived while this run sat in
+		// the queue or while the model was answering
+		const overtaken = () => !explicit && this.tags.meta(target.sessionId).subtitleSource === 'manual';
+		if (overtaken()) {
+			return;
+		}
 		const model = await pickModel();
 		if (!model) {
 			this.noModel = true;
@@ -205,6 +212,8 @@ export class SubtitleService implements vscode.Disposable {
 			return;
 		}
 
+		// taken before the read, so anything appended from here on still counts as newer
+		const contentAt = (await fs.promises.stat(target.filePath)).mtimeMs;
 		const material = await this.gather(entry);
 		if (!material) {
 			if (explicit) {
@@ -242,10 +251,15 @@ export class SubtitleService implements vscode.Disposable {
 				return;
 			}
 
+			if (overtaken()) {
+				this.log.appendLine(`[${entry.mode}] ${target.sessionId} kept the hand-written line`);
+				return;
+			}
+
 			if (entry.mode === 'title') {
 				await this.tags.setTitle(target.sessionId, answer, 'llm');
 			} else {
-				await this.tags.setSubtitle(target.sessionId, answer, 'llm', entry.mode);
+				await this.tags.setSubtitle(target.sessionId, answer, 'llm', entry.mode, contentAt);
 				this.retries.succeeded(target.sessionId);
 			}
 			this.log.appendLine(
