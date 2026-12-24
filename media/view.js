@@ -30,6 +30,13 @@
 	// render focuses and selects its name input so typing replaces the "New category"
 	// placeholder instead of requiring it to be cleared by hand first
 	let focusNewCategoryId = null;
+	// the list is torn down and rebuilt on every render, so one that arrives while
+	// something is in use is held until it is not
+	let renderHeld = false;
+	// a press on a row or a button, between going down and coming up
+	let pressed = false;
+	// a list, picker or slider that has made its choice keeps focus but is done with
+	let settled = null;
 
 	// inline svg rather than text glyphs — a glyph renders at whatever weight the user's
 	// font decides, and ⚙ in particular lands as an emoji on some systems
@@ -96,6 +103,35 @@
 
 	function closePopovers() {
 		document.querySelectorAll('.popover').forEach(node => node.remove());
+		releaseSoon();
+	}
+
+	// ── holding repaints ──────────────────────────────────────
+
+	function inUse() {
+		// a redraw mid-edit would throw away what's being typed, and one mid-drag would
+		// rebuild the row the pointer is holding
+		if (editingSubtitleFor || draggingCategoryId || draggingSessionId || pressed) { return true; }
+		// a menu or a field left behind in a pane you have clicked away from is not in use
+		if (!document.hasFocus()) { return false; }
+		if (document.querySelector('.popover')) { return true; }
+		// removing a focused field blurs it, and blur saves whatever is half typed in it
+		const focused = document.activeElement;
+		return focused !== settled && focused instanceof Element
+			&& focused.matches('.panel input:not([type="checkbox"]), .panel select');
+	}
+
+	// for a repaint nobody asked for: a new state from the host, or a timer running out
+	function repaint() {
+		renderHeld = true;
+		if (!inUse()) { render(); }
+	}
+
+	// for whatever ends the use. a tick later, so focus has landed and a click has been
+	// delivered to the node it was aimed at
+	function releaseSoon() {
+		if (!renderHeld) { return; }
+		setTimeout(() => { if (renderHeld && !inUse()) { render(); } }, 0);
 	}
 
 	// ── popovers ──────────────────────────────────────────────
@@ -702,6 +738,12 @@
 		if (armed) { armed = null; render(); }
 	}
 
+	// the same, when nobody clicked: it must not take an open editor with it
+	function expireArm() {
+		armedTimer = null;
+		if (armed) { armed = null; repaint(); }
+	}
+
 	function generateButton(session, mode, options) {
 		const key = session.sessionId + ':' + mode;
 		const isArmed = armed === key;
@@ -723,7 +765,7 @@
 				armed = key;
 				if (armedTimer) { clearTimeout(armedTimer); }
 				// long enough to read the tooltip, short enough that it doesn't stay hot
-				armedTimer = setTimeout(disarm, 6000);
+				armedTimer = setTimeout(expireArm, 6000);
 				render();
 				return;
 			}
@@ -1492,6 +1534,7 @@
 
 	function render() {
 		const now = Date.now();
+		renderHeld = false;
 		closePopovers();
 		// whatever had focus is about to be torn out from under itself. two things here can
 		// survive that: a group heading, and — one panel over, where a keyboard move repaints
@@ -1596,6 +1639,26 @@
 
 	document.addEventListener('click', closePopovers);
 
+	document.addEventListener('pointerdown', event => {
+		settled = null;
+		pressed = event.button === 0 && event.target instanceof Element
+			&& Boolean(event.target.closest('button, .row, .group'));
+	}, true);
+	const release = () => { pressed = false; releaseSoon(); };
+	document.addEventListener('pointerup', release, true);
+	document.addEventListener('pointercancel', release, true);
+	window.addEventListener('blur', release);
+	document.addEventListener('focusout', releaseSoon);
+	document.addEventListener('input', () => { settled = null; }, true);
+	document.addEventListener('keydown', () => { settled = null; }, true);
+	document.addEventListener('change', event => {
+		if (event.target instanceof Element
+			&& event.target.matches('select, input[type="color"], input[type="range"]')) {
+			settled = event.target;
+			releaseSoon();
+		}
+	});
+
 	document.addEventListener('keydown', event => {
 		if (event.key === 'Escape') {
 			closePopovers();
@@ -1644,9 +1707,7 @@
 				collapsedGroups: message.collapsedGroups || [],
 				settings: Object.assign({}, DEFAULT_SETTINGS, message.settings)
 			};
-			// a redraw mid-edit would throw away what's being typed, and one mid-drag would
-			// rebuild the row the pointer is holding. both repaint on their own way out
-			if (!editingSubtitleFor && !draggingCategoryId && !draggingSessionId) { render(); }
+			repaint();
 		}
 	});
 
