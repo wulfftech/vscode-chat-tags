@@ -22,7 +22,7 @@ Run the extension:
 code --extensionDevelopmentPath=. --new-window --folder-uri "file:///d%3A/Code/stonks"
 ```
 
-Use `--folder-uri`. Passing a plain folder path alongside `--extensionDevelopmentPath` opens an empty window and silently hands you no workspace sessions at all — no error, no warning, just an empty list and half an hour of your life.
+Use `--folder-uri`. Passing a plain folder path alongside `--extensionDevelopmentPath` opens an empty window and silently hands you no workspace sessions at all - no error, no warning, just an empty list and half an hour of your life.
 
 The other one: the Extension Development Host stores under `workspaceStorage/ext-dev`, not the real workspace hash, so the sibling-directory lookup finds nothing while debugging. The extension falls back to matching the open folder against each `workspace.json`, in development mode only: anywhere else a match would list another window's chats. The sibling path is what runs in production, and it is listed and watched whether or not it exists yet. A folder that has never had a chat has no `chatSessions` directory until the first one, and VS Code polls a watched path that is missing until it appears.
 
@@ -43,11 +43,11 @@ The files are append-structured. First line is a `kind: 0` snapshot. Everything 
 {"kind":2,"k":["requests"],"v":[ ... ]}                       append to array at path k
 ```
 
-Here's the part that matters: **the header is a snapshot, and it goes stale the moment the next line is written.** A session with 954 patch lines and 10 MB of content reports zero requests and no title in its header. Read only the header and half your sessions come back as raw UUIDs.
+The header is a snapshot, and it goes stale the moment the next line is written. A session with 954 patch lines and 10 MB of content reports zero requests and no title in its header. Read only the header and half your sessions come back as raw UUIDs.
 
 It is not written only once. VS Code counts the log's entries, and past 1024 it rewrites the whole file as a single new `kind:0` line holding everything: every request and response, `inputState`, title. Appends then carry on after it. So history can be in either place, and each reader looks in both.
 
-So titles come from the patch log, and last-activity comes from the file's mtime. Scanning reads only the first 2 KB of each line, which keeps a 50 MB session cheap. Sessions opened but never used get filtered out — the native list hides them too.
+So titles come from the patch log, and last-activity comes from the file's mtime. Scanning reads only the first 2 KB of each line, which keeps a 50 MB session cheap. Sessions opened but never used get filtered out - the native list hides them too.
 
 Measured across 49 real sessions, 94 MB on disk:
 
@@ -61,7 +61,7 @@ Measured across 49 real sessions, 94 MB on disk:
 
 `createdAt` comes from `creationDate` in the header, populated on all 23. A session missing one falls back to its mtime rather than sinking to the bottom of a created-order sort looking like a parse failure.
 
-`npm run probe` prints how many positions the activity order and the created order agree on. Expect roughly a third, and expect the exact number to move — it is measured against live session files, and using a chat changes its mtime. Don't paste that figure into the docs as a fixed fact.
+`npm run probe` prints how many positions the activity order and the created order agree on. Expect roughly a third, and expect the exact number to move - it is measured against live session files, and using a chat changes its mtime. Don't paste that figure into the docs as a fixed fact.
 
 ### Scan cost on a large store
 
@@ -75,7 +75,7 @@ A store is not always this machine's 66 files and 113 MB. A report from a 614-fi
 
 **Unchanged sessions are not re-read, and grown ones are read on.** A size and mtime that both still match mean the last read still stands, and repeat scans of that store drop from ~140 ms to nothing. A file that has grown is read from where the last read stopped. That rests on the bytes just ahead of that point being the same ones: VS Code rewriting the file (see above) changes them or shortens it, and the file is then read from the top.
 
-**The watcher is debounced and the scan is single-flight.** A live chat appends to its session file continuously and every append is a watcher event, so refreshes stacked — a second full fan-out starting on top of the first, which is what actually took the host down. Events now collapse into one scan after 400 ms, and a refresh arriving mid-scan queues exactly one more pass rather than starting its own.
+**The watcher is debounced and the scan is single-flight.** A live chat appends to its session file continuously and every append is a watcher event, so refreshes stacked - a second full fan-out starting on top of the first, which is what actually took the host down. Events now collapse into one scan after 400 ms, and a refresh arriving mid-scan queues exactly one more pass rather than starting its own.
 
 The old skip carried a correctness bug as well. `skipToNextLine` consumed the `kind:0` header without ever setting `firstLineSkipped`, so in any session whose header ran past a chunk boundary the *next* real record was swallowed as though it were the header. Four sessions here were wrong because of it, one reporting no request appends at all against seven on disk and losing its `autopilot` level with them. The check for that is a full read of the file rather than a comparison against the old numbers, since the old numbers were the thing under suspicion.
 
@@ -89,28 +89,26 @@ VS Code writes `inputState` *before* `requests`, so nothing about the header's o
 
 The subtitle readers use the same walk. Appends are read first; the header supplies the last request, the last answer and the opening messages when the appends don't cover them.
 
-`parseError` was captured on `ChatSessionInfo` from the start and never read anywhere — a session that failed for a real, unrecoverable reason vanished exactly as silently as one that failed for a fixable one. `listSessions` now takes an `onParseError` hook, and the pane logs through it, so a session that still can't be read leaves a line in Show Log instead of nothing.
+`parseError` was captured on `ChatSessionInfo` from the start and never read anywhere - a session that failed for a real, unrecoverable reason vanished exactly as silently as one that failed for a fixable one. `listSessions` now takes an `onParseError` hook, and the pane logs through it, so a session that still can't be read leaves a line in Show Log instead of nothing.
 
 ## Archive, and the two stores
 
-Archiving is ours, but VS Code has its own and the two do not meet. Left alone, a machine that did its archiving in the chat view shows every one of those chats sitting live in this pane — which is what a report described, and it is not a bug in our tracking so much as an absence of one.
+Archiving is ours, but VS Code has its own and the two do not meet. Left alone, a machine that did its archiving in the chat view shows every one of those chats sitting live in this pane - which is what a report described. Nothing in our tracking read their flag.
 
 | | Chat Tags | VS Code |
 |---|---|---|
 | Where | `globalStorage/state.vscdb`, our `globalState` | `workspaceStorage/<hash>/state.vscdb`, key `agentSessions.state.cache` |
 | Shape | `chatTags.sessionMeta[id].archivedAt`, a timestamp | `[{resource, archived, pinned, read}]` |
-| Scope | global — one flag for every window | per workspace |
+| Scope | global - one flag for every window | per workspace |
 | Written | on every change | on `onWillSaveState` |
 
 Measured here: 5 archived sessions across 3 of 14 workspaces on one side, 5 unrelated ones on the other, and the key absent from `globalStorage` entirely, which is what pins its scope to workspace rather than profile.
 
-### The write direction is shut, not the read
-
-The earlier note in this file had these the wrong way round — it said we could write their flag but never read it back. Both halves were wrong.
+### Writing is shut, reading is open
 
 There is no archive in the extension API at all: `vscode.d.ts` at 1.134.0 mentions chat 216 times and archive zero times. Inside the workbench, `setArchived` hands provider-backed sessions to `chatSessionsService.setChatSessionItemArchived`, which throws unless a registered item controller supplies the method. A plain local chat has no controller, so it falls through to a workspace-scoped cache that no extension can reach. Writing is the closed direction.
 
-Reading is the open one. That reverses the standing refusal to touch `state.vscdb`, and the trade is worth naming: the alternative was a pane that silently disagrees with the chat view about what you put away.
+Reading is the open one. That reverses the standing refusal to touch `state.vscdb`. The alternative was a pane that silently disagrees with the chat view about what you put away.
 
 ### Seeding
 
@@ -145,13 +143,13 @@ There's no public API for "open this chat session". Three ways work, tried in or
 
 All three opened a real chat editor tab on 1.134.0. Rung 1 being public is the reason this isn't fragile. `openSession` reports which rung worked, so a break shows up in the log instead of silently.
 
-Session URIs are `vscode-chat-session://local/<base64url(sessionId)>` — url-safe, unpadded, session type as the authority.
+Session URIs are `vscode-chat-session://local/<base64url(sessionId)>` - url-safe, unpadded, session type as the authority.
 
 ## Starting a session
 
-Same problem as opening one, with a worse trap in it. The `+` shipped betting on `workbench.action.chat.openNewSessionEditor.local`, and on 1.135.0 that id is not registered.
+Same problem as opening one, and an id that isn't registered. The `+` shipped betting on `workbench.action.chat.openNewSessionEditor.local`, and on 1.135.0 that id is not registered.
 
-`ChatSessionsContribution._registerCommands` registers `openNewSessionEditor.${type}` once per *contributed* session type — the live suffixes are `copilotcli`, `copilot-cloud-agent` and `agent-host-copilotcli`. `local` is a `SessionType` member rather than a contribution, so there is no registration to find. Grep the bundle for `openNewSessionEditor` and you find the template literal and call it confirmed; only a live registration check catches this, which is why the spike walks this ladder too.
+`ChatSessionsContribution._registerCommands` registers `openNewSessionEditor.${type}` once per *contributed* session type - the live suffixes are `copilotcli`, `copilot-cloud-agent` and `agent-host-copilotcli`. `local` is a `SessionType` member rather than a contribution, so there is no registration to find. Grep the bundle for `openNewSessionEditor` and you find the template literal and call it confirmed; only a live registration check catches this, which is why the spike walks this ladder too.
 
 What runs instead:
 
@@ -162,11 +160,11 @@ What runs instead:
 
 `newLocalChat` declares `precondition: chat.location == panel`, which turns out to be irrelevant: `registerAction2` puts the bare `run()` into the commands registry, and the precondition is consulted for menus and keybindings alone. Its no-widget branch opens the chat view and calls `startNewLocalSession`, so it works with chat docked anywhere.
 
-That leaves the session in the view, and this extension puts everything else in an editor tab. `openInEditor` — "Move Chat into Editor Area" — moves the focused widget across. Rung 1 swallows a failure from that second half deliberately: the session exists as soon as the first half resolves, so falling through would only make a second one. A move that quietly stops working shows up as the spike's `no-op` verdict.
+That leaves the session in the view, and this extension puts everything else in an editor tab. `openInEditor` - "Move Chat into Editor Area" - moves the focused widget across. Rung 1 swallows a failure from that second half deliberately: the session exists as soon as the first half resolves, so falling through would only make a second one. A move that quietly stops working shows up as the spike's `no-op` verdict.
 
 ## Deleting a session
 
-`agentSession.delete`, and the argument shape is not optional trivia.
+`agentSession.delete`, and the argument shape matters.
 
 `BaseAgentSessionAction.run` handles three cases:
 
@@ -176,11 +174,11 @@ plain object           →  use it as-is
 nothing resolved       →  fall back to whatever is focused in the native viewer
 ```
 
-That third line is the trap. A marshalled resource that doesn't resolve — an empty-window session, a session from another workspace — drops to zero results and the action deletes **whatever the native sessions viewer happens to have focused instead**. For an open that's a shrug. For a delete it's someone else's chat.
+A marshalled resource that doesn't resolve - an empty-window session, a session from another workspace - drops to zero results and the action deletes **whatever the native sessions viewer happens to have focused instead**. For an open that's a shrug. For a delete it's someone else's chat.
 
 So delete passes a bare `{ providerType: 'local', resource }`. `providerType: 'local'` is what routes it down the local branch that clears the widget and removes the history entry, and the plain-object path never consults the model, so the fallback can't fire.
 
-Downstream, `ChatSessionStore.internalDeleteSession` returns early on an id that isn't in its index, which is exactly why unlinking the file directly is wrong — the index entry survives and points at nothing.
+Downstream, `ChatSessionStore.internalDeleteSession` returns early on an id that isn't in its index, which is exactly why unlinking the file directly is wrong - the index entry survives and points at nothing.
 
 The command resolves whether the user confirmed or cancelled, so `fs.existsSync` on the session file afterwards is the only real evidence. That result goes to the log, and the metadata is only dropped when the file actually went.
 
@@ -201,13 +199,13 @@ getName() {
 }
 ```
 
-Every branch reads the chat model or the chat service. `Tab.label` is readonly in the shipped `vscode.d.ts` and `ChatSession` appears in it nowhere, so there is no seam. Reopening the tab does not help either — the input is reconstructed and calls the same getter.
+Every branch reads the chat model or the chat service. `Tab.label` is readonly in the shipped `vscode.d.ts` and `ChatSession` appears in it nowhere, so there is no seam. Reopening the tab does not help either - the input is reconstructed and calls the same getter.
 
 What *does* update the tab is `chatService.setChatSessionTitle`, and `_trackModelChanges()` fires `_onDidChangeLabel` on every model change, so a rename lands live on an open tab. Four things call it:
 
 | Caller | Reachable from an extension |
 |---|---|
-| `agentSession.rename` | Yes — a registered Action2 id |
+| `agentSession.rename` | Yes - a registered Action2 id |
 | the `/rename` slash command | No. Registered with the chat slash-command registry, not the commands registry |
 | the agent-host `session/titleChanged` sync | No, and it is not the local path anyway |
 | `ChatEditor.setInput`, restoring `title.preferred` | No. Only fires for a session locked to a coding agent |
@@ -226,9 +224,9 @@ async runWithSessions(sessions, accessor) {
 
 There is no way to skip the box. The value comes from a quick input, not from an argument, and a quick input is an HTML input rather than a Monaco editor, so the `type` command doesn't reach it either.
 
-Adopting the result is the same problem delete has: the command resolves whether the box was confirmed or dismissed. So the session file decides. `setChatSessionTitle` calls `setCustomTitle` only when the model is loaded, and the save that writes `customTitle` is on the workbench's own schedule — so the rename lands a few refreshes later rather than immediately, and never at all for a chat that isn't open. `pendingRename` holds the title offered for a minute and `adoptRename` drops our copy only when the file says exactly that. Any change used to count, so a cancelled box followed by a title VS Code generated itself deleted ours. A different title typed into the box leaves our copy standing.
+Adopting the result is the same problem delete has: the command resolves whether the box was confirmed or dismissed. So the session file decides. `setChatSessionTitle` calls `setCustomTitle` only when the model is loaded, and the save that writes `customTitle` is on the workbench's own schedule - so the rename lands a few refreshes later rather than immediately, and never at all for a chat that isn't open. `pendingRename` holds the title offered for a minute and `adoptRename` drops our copy only when the file says exactly that. Any change used to count, so a cancelled box followed by a title VS Code generated itself deleted ours. A different title typed into the box leaves our copy standing.
 
-`state.vscdb` is not a way round the last part. `chat.ChatSessionStore.index` does carry `{sessionId, title, lastMessageDate, lastResponseState, …}` per session, and `_chatSessionStore.setSessionTitle` patches it even for a closed chat. But it is a much bigger value than the archive array, and the byte scan in `archiveSeed.ts` recovered no complete copy at all from the 25-session workspace here — every hit ran off the end of its page into unrelated bytes. The eleven smaller workspaces it could read lag their session files by days. Its `lastResponseState` is no use for turn state either: only terminal values ever reach it, 21 ones and 6 threes across every index that parsed.
+`state.vscdb` is not a way round the last part. `chat.ChatSessionStore.index` does carry `{sessionId, title, lastMessageDate, lastResponseState, …}` per session, and `_chatSessionStore.setSessionTitle` patches it even for a closed chat. But it is a much bigger value than the archive array, and the byte scan in `archiveSeed.ts` recovered no complete copy at all from the 25-session workspace here - every hit ran off the end of its page into unrelated bytes. The eleven smaller workspaces it could read lag their session files by days. Its `lastResponseState` is no use for turn state either: only terminal values ever reach it, 21 ones and 6 threes across every index that parsed.
 
 ## Finding the last exchange
 
@@ -240,7 +238,7 @@ Response parts stream in as separate records *after* the request that owns them,
 |---|---|
 | Last request append, distance from EOF | 5 KB – 4.1 MB |
 
-Read the tail and you get responses with no message attached. So the reader makes one forward pass that decodes the first 256 bytes of each line and remembers byte offsets, then re-reads only the handful of records worth parsing. One response record hit 431 KB in the wild — nothing gets parsed that wasn't chosen first.
+Read the tail and you get responses with no message attached. So the reader makes one forward pass that decodes the first 256 bytes of each line and remembers byte offsets, then re-reads only the handful of records worth parsing. One response record hit 431 KB in the wild - nothing gets parsed that wasn't chosen first.
 
 Measured across 23 real sessions, 97 MB:
 
@@ -252,17 +250,17 @@ Measured across 23 real sessions, 97 MB:
 | Assistant prose recovered | 12 of 23 |
 | Failures | 0 |
 
-Three things had to be thrown out. `@agent Try Again` writes a real request record carrying no intent whatsoever, and it was the newest request in eight of those 23 sessions — the reader walks back up to ten records looking for something a person actually typed. Terminal notifications arrive as ordinary requests and `isSystemInitiated` is set on some and not others, so the text gets trusted, not the flag. And bare acknowledgements are real messages that say nothing about state — two sessions ended on `cool`.
+Three things had to be thrown out. `@agent Try Again` writes a real request record carrying no intent whatsoever, and it was the newest request in eight of those 23 sessions - the reader walks back up to ten records looking for something a person actually typed. Terminal notifications arrive as ordinary requests and `isSystemInitiated` is set on some and not others, so the text gets trusted, not the flag. And bare acknowledgements are real messages that say nothing about state - two sessions ended on `cool`.
 
-The walk-back used to fall back to the newest record when nothing substantive turned up, which reinstated the exact boilerplate it had just walked past: five of 23 sessions were sending `Last request: @agent Try Again`. There is no fallback now, which is the whole reason the recovered figure is 16 rather than 22. A missing last request beats a misleading one — `buildStatusPrompt` omits the line and the assistant's last message carries the weight.
+The walk-back used to fall back to the newest record when nothing substantive turned up, which reinstated the exact boilerplate it had just walked past: five of 23 sessions were sending `Last request: @agent Try Again`. There is no fallback now, which is the whole reason the recovered figure is 16 rather than 22. A missing last request beats a misleading one - `buildStatusPrompt` omits the line and the assistant's last message carries the weight.
 
 ### Redaction
 
 Session files carry things that were never meant to travel. One session held a live Vaultwarden token in its tool activity and a password as its last request, and both would have gone to the model provider verbatim.
 
-`redact()` in `subtitleText.ts` masks the shapes that are unambiguously credentials. It runs on the **assembled prompt**, so a field added later cannot quietly bypass it, and also inside `plain()` and `clamp()` in `sessionContent.ts`, because stripping markdown and cutting to length can each take a secret out of the shape that gets it masked. It is deliberately small — a stop on the obvious cases, not a scanner — `npm test` holds the cases, and `npm run probe:exchange -- --prompt` checks it against real sessions.
+`redact()` in `subtitleText.ts` masks the shapes that are unambiguously credentials. It runs on the **assembled prompt**, so a field added later cannot quietly bypass it, and also inside `plain()` and `clamp()` in `sessionContent.ts`, because stripping markdown and cutting to length can each take a secret out of the shape that gets it masked. It is deliberately small - a stop on the obvious cases, not a scanner - `npm test` holds the cases, and `npm run probe:exchange -- --prompt` checks it against real sessions.
 
-Assistant prose is the part with no `kind` discriminator at all — a bare serialised `MarkdownString` sitting among `toolInvocationSerialized` and `thinking` parts. A turn that ends on tool calls has no prose of its own, which is why 12 of 23 is the real number and not a bug. When an index has none the reader falls back to the previous one; the last sentence the assistant wrote still describes where the session is.
+Assistant prose is the part with no `kind` discriminator at all - a bare serialised `MarkdownString` sitting among `toolInvocationSerialized` and `thinking` parts. A turn that ends on tool calls has no prose of its own, which is why the number is 12 of 23. When an index has none the reader falls back to the previous one; the last sentence the assistant wrote still describes where the session is.
 
 Reaching the fifth opening message is not the cheap end of the file it sounds like. Response records sit between request appends, so the fifth request landed anywhere from 0.1% to 98.5% of the way through. The scan stops the moment it has enough, which is the difference between reading 68 KB and reading 50 MB.
 
@@ -273,15 +271,15 @@ Reaching the fifth opening message is not the cheap end of the file it sounds li
 
 ## A new chat is invisible until it is used
 
-The + button starts a chat, and the row does not appear until the first message lands. That is not the button failing — VS Code holds an untouched chat in memory and writes no session file at all.
+The + button starts a chat, and the row does not appear until the first message lands. VS Code holds an untouched chat in memory and writes no session file at all.
 
 Measured on a live window: after clicking +, the newest `requestCount: 0` file on disk was 47 hours old. Nothing had been written. Send one message and the file appears carrying one request, the watcher fires, and the row shows up.
 
-Two filters would hide it even if the file existed. `listSessions` drops sessions with no requests and no title, and the native list hides those too — 27 of 53 files on one machine.
+Two filters would hide it even if the file existed. `listSessions` drops sessions with no requests and no title, and the native list hides those too - 27 of 53 files on one machine.
 
 So the pane cannot show an unsaved chat, and a placeholder row would be worse: with no session id it could not be opened, categorised, or reconciled against the real file when it lands. Instead `adoptNewSession` remembers which ids existed when + was pressed and hands the selection to the first unrecognised one that turns up, inside a five minute grace window. Opening anything by hand cancels it, because that settles what the user is actually looking at.
 
-**The pane cannot read editor focus.** A chat session editor reaches the tabs API as `TabInputKind.Unknown`, so `tab.input` is `undefined` and carries no session URI. Selection is therefore whatever this extension opened itself, which is the same thing in practice.
+The pane cannot read editor focus. A chat session editor reaches the tabs API as `TabInputKind.Unknown`, so `tab.input` is `undefined` and carries no session URI. Selection is therefore whatever this extension opened itself, which is the same thing in practice.
 
 ## Why a webview, not a tree view
 
@@ -289,107 +287,107 @@ A `TreeView` cannot do what this needs. `TreeItem` has no height or multiline pr
 
 The built-in Chat list runs at `ITEM_HEIGHT = 54` because `agentSessionsViewer.ts` is workbench code with its own list delegate. Extensions don't get that.
 
-So the view is a `WebviewViewProvider`. Rows are 54px, two lines, with a category stripe and a low-alpha wash of the same colour across the whole row — the shaded block that started this whole thing.
+So the view is a `WebviewViewProvider`. Rows are 54px, two lines, with a category stripe and a low-alpha wash of the same colour across the whole row - the shaded block that started this whole thing.
 
 What it costs: keyboard navigation, selection and accessibility are hand-built rather than free. Interactions deliberately go through native quick picks instead of HTML menus, which keeps them keyboard accessible without reimplementing a menu system from scratch.
 
 ## Collapsible category groups
 
-Collapse state lives in `TagStore.collapsedGroups` (`src/model/categories.ts`), one flat `string[]` in globalState — the same "global, not per-webview" home as every other piece of category state (colour, name). Real categories use their own `id`; "Uncategorised" and "Archived" have no `Category` behind them, so they get fixed sentinel strings (`'uncategorised'`, `'archived'`). No collision is possible — real ids come out of `makeId()` as `cat_<random>`. A flat array of ids handling both cases turned out simpler than the alternative floated when this was scoped (`Category.collapsed` plus a second mechanism for the two pseudo-groups) — that would be two mechanisms for one job instead of one.
+Collapse state lives in `TagStore.collapsedGroups` (`src/model/categories.ts`), one flat `string[]` in globalState - the same "global, not per-webview" home as every other piece of category state (colour, name). Real categories use their own `id`; "Uncategorised" and "Archived" have no `Category` behind them, so they get fixed sentinel strings (`'uncategorised'`, `'archived'`). No collision is possible - real ids come out of `makeId()` as `cat_<random>`. A flat array of ids handling both cases turned out simpler than the alternative floated when this was scoped (`Category.collapsed` plus a second mechanism for the two pseudo-groups) - that would be two mechanisms for one job instead of one.
 
-Collapsed groups are left out of the DOM entirely in `media/view.js`'s `render()`, not hidden with CSS. `render()` already does `root.textContent = ''` and rebuilds everything from scratch on every call — there is no transition to preserve either way, and keeping collapsed rows out of the DOM means `focusOffset()`'s `.row`/`.group` query is correct for free instead of needing to filter out `display:none` elements.
+Collapsed groups are left out of the DOM entirely in `media/view.js`'s `render()`, not hidden with CSS. `render()` already does `root.textContent = ''` and rebuilds everything from scratch on every call - there is no transition to preserve either way, and keeping collapsed rows out of the DOM means `focusOffset()`'s `.row`/`.group` query is correct for free instead of needing to filter out `display:none` elements.
 
-That full-teardown render is exactly what makes a focusable heading tricky. Toggling a group by keyboard destroys the very `<li>` that has focus, and nothing refocuses its replacement by default — first pass through this shipped with that bug. The fix: `render()` reads `document.activeElement.dataset.groupId` before tearing the DOM down, then looks up the rebuilt header by that id afterward and refocuses it. `focusOffset()` also had to start treating `.group` headers as navigable stops alongside `.row`s, or a focused header made `document.activeElement` invisible to the row query and every arrow press degenerated to "jump to row 0."
+That full-teardown render is exactly what makes a focusable heading tricky. Toggling a group by keyboard destroys the very `<li>` that has focus, and nothing refocuses its replacement by default - first pass through this shipped with that bug. The fix: `render()` reads `document.activeElement.dataset.groupId` before tearing the DOM down, then looks up the rebuilt header by that id afterward and refocuses it. `focusOffset()` also had to start treating `.group` headers as navigable stops alongside `.row`s, or a focused header made `document.activeElement` invisible to the row query and every arrow press degenerated to "jump to row 0."
 
 One more non-obvious interaction: the "scroll the selection into view" check (`if (selectedId && selectedId !== revealedId)`, further down `render()`) only re-fires when the *selected session* changes, not when a group's visibility changes. Re-expanding a group holding the selected session would otherwise bring its row back into the DOM without ever scrolling to it. The header's toggle handler resets `revealedId = null` when it's about to expand a group containing `selectedId`, so the existing reveal logic runs again on the next render.
 
-**Verified in a standalone browser harness only** (`view.css`/`view.js` served statically with `acquireVsCodeApi` stubbed and a fake extension-host round-trip for `toggleGroupCollapsed`), not in a live VS Code Extension Development Host window — confirmed collapse/expand, chevron rotation, focus restoration, arrow-key traversal across headers, and the reveal-on-expand fix all work against the real compiled `view.js`, but VS Code's own webview host, theming, and screen-reader behavior were never exercised.
+Verified in a standalone browser harness only (`view.css`/`view.js` served statically with `acquireVsCodeApi` stubbed and a fake extension-host round-trip for `toggleGroupCollapsed`), not in a live VS Code Extension Development Host window - confirmed collapse/expand, chevron rotation, focus restoration, arrow-key traversal across headers, and the reveal-on-expand fix all work against the real compiled `view.js`, but VS Code's own webview host, theming, and screen-reader behavior were never exercised.
 
 ## Reordering categories
 
-One array is the order everywhere. `TagStore.categories` drives the groups when grouping is on and the category list in every row menu, so there is no second ordering to keep in step — reorder the array and both follow. That was already true; what was missing was any way to change it.
+One array is the order everywhere. `TagStore.categories` drives the groups when grouping is on and the category list in every row menu, so there is no second ordering to keep in step - reorder the array and both follow. That was already true; what was missing was any way to change it.
 
-**A move names a gap, not an index.** `moveCategory(id, beforeId?)` puts a category in front of another one, with `beforeId` absent meaning the end of the list. The pane's copy of the list can be a repaint behind a create or a delete, and an index resolved against a list that has since changed length lands somewhere other than the gap the drop line was drawn in. An anchor id either still names that gap or names nothing, and nothing means the end — which is also where a drop below the last row lands anyway. `probe:order` covers both stale directions: an anchor deleted mid-drag, and a category created mid-drag.
+**A move names a gap, not an index.** `moveCategory(id, beforeId?)` puts a category in front of another one, with `beforeId` absent meaning the end of the list. The pane's copy of the list can be a repaint behind a create or a delete, and an index resolved against a list that has since changed length lands somewhere other than the gap the drop line was drawn in. An anchor id either still names that gap or names nothing, and nothing means the end - which is also where a drop below the last row lands anyway. `probe:order` covers both stale directions: an anchor deleted mid-drag, and a category created mid-drag.
 
 **A move that changes nothing writes nothing.** Most drags end where they started. Writing anyway fires `onDidChange`, which reposts and rebuilds the list under a pointer that has only just been let go of. The store compares the new array against the old one before it writes, and the probe counts emitter fires to prove it.
 
 ### The drag itself
 
-Pointer events, not HTML5 drag-and-drop. `draggable="true"` on the row breaks mouse selection inside the name input sitting next to the grip, and the drop line has to be drawn by hand either way — so the handle takes a `pointerdown`, captures the pointer, and `dropAnchor()` walks the rows comparing `clientY` against each midpoint.
+Pointer events, not HTML5 drag-and-drop. `draggable="true"` on the row breaks mouse selection inside the name input sitting next to the grip, and the drop line has to be drawn by hand either way - so the handle takes a `pointerdown`, captures the pointer, and `dropAnchor()` walks the rows comparing `clientY` against each midpoint.
 
-The row being dragged stays in that scan rather than being skipped. It still occupies its slot on screen, so the gaps the pointer is measured against are the ones the user can see. `isNoOpDrop()` then suppresses the line for the two positions the row is already in — on itself, and in front of the row that already follows it — so a line only ever appears where letting go actually moves something.
+The row being dragged stays in that scan rather than being skipped. It still occupies its slot on screen, so the gaps the pointer is measured against are the ones the user can see. `isNoOpDrop()` then suppresses the line for the two positions the row is already in - on itself, and in front of the row that already follows it - so a line only ever appears where letting go actually moves something.
 
-One case that only turned up when it was tested: **a click on the handle is not a drop at the end.** With no `pointermove`, the anchor is still `null`, and `null` means "the end of the list" — so a plain click sent a category to the bottom. The anchor now only counts once the pointer has been somewhere to be measured.
+One case that only turned up when it was tested: a click on the handle is not a drop at the end. With no `pointermove`, the anchor is still `null`, and `null` means "the end of the list" - so a plain click sent a category to the bottom. The anchor now only counts once the pointer has been somewhere to be measured.
 
-`render()` is held off while a drag is in flight, the same way it is held off mid-subtitle-edit — a repaint would rebuild the row the captured pointer is holding. Both routes out of a drag repaint on the way, so nothing stays stale.
+`render()` is held off while a drag is in flight, the same way it is held off mid-subtitle-edit - a repaint would rebuild the row the captured pointer is holding. Both routes out of a drag repaint on the way, so nothing stays stale.
 
 ### Keyboard
 
 ↑ and ↓ on a focused handle, which send the same "in front of that one" the drop line does rather than doing their own arithmetic. `preventDefault` and `stopPropagation` run before the bounds check, deliberately: the pane's global arrow keys walk the session list, and a handle at either end of the list leaking its arrow key would throw focus out of the panel entirely.
 
-A keyboard move repaints the panel, which destroys the handle that has focus — the same trap group headings hit. `render()` reads the focused grip's category id before the teardown, the same line that already reads the focused group's, and `restoreGripFocus()` hands it back afterwards. Without it, the second ↓ in a run has nothing focused left to act on.
+A keyboard move repaints the panel, which destroys the handle that has focus - the same lost focus group headings hit. `render()` reads the focused grip's category id before the teardown, the same line that already reads the focused group's, and `restoreGripFocus()` hands it back afterwards. Without it, the second ↓ in a run has nothing focused left to act on.
 
-**Verified in the browser harness, not in a live VS Code window.** A real mouse drag through the harness emitted the right move; the drop-line placement, the no-op suppression, the escape and click-only exits, every keyboard case and the focus restoration were driven with scripted pointer and key events against the real compiled `view.js`. Reversing the stored order and rebuilding the harness confirmed both the group headings and the row menu follow it. VS Code's own webview host and screen-reader behaviour were not exercised.
+Verified in the browser harness, not in a live VS Code window. A real mouse drag through the harness emitted the right move; the drop-line placement, the no-op suppression, the escape and click-only exits, every keyboard case and the focus restoration were driven with scripted pointer and key events against the real compiled `view.js`. Reversing the stored order and rebuilding the harness confirmed both the group headings and the row menu follow it. VS Code's own webview host and screen-reader behaviour were not exercised.
 
 ## Dragging a chat into another group
 
-The list is one flat run of `<li>`s — headings and rows in draw order — so a group owns everything from its own heading down to the next one. `groupUnder()` walks that run and returns the heading owning the first node whose bottom is past the pointer, which handles the pointer being on a heading, on a row, above the list or below the last row without any of them being special cases.
+The list is one flat run of `<li>`s - headings and rows in draw order - so a group owns everything from its own heading down to the next one. `groupUnder()` walks that run and returns the heading owning the first node whose bottom is past the pointer, which handles the pointer being on a heading, on a row, above the list or below the last row without any of them being special cases.
 
 **The whole group lights up, not a line between two rows.** A chat goes *into* a category; where it lands inside one is the sort order's call, not the drop's. So there is no insertion point to draw, and a line would promise a precision the drop does not have.
 
-**The tint is an overlay, not a background.** A row's background is already carrying its category wash, or its hover state, or its selection — three different things, and `color-mix` on top of any of them lands somewhere different each time. `.row[data-drop-into]::after` composites over whatever is there, so the drop target reads the same in all three.
+**The tint is an overlay, not a background.** A row's background is already carrying its category wash, or its hover state, or its selection - three different things, and `color-mix` on top of any of them lands somewhere different each time. `.row[data-drop-into]::after` composites over whatever is there, so the drop target reads the same in all three.
 
-Three places are not drop targets, and none of them highlights: the archived block (archiving is not a category, and it has its own menu entry), an archived row being dragged (it would land in a category it is not shown in), and the group the chat is already in. The `groupId` comparison folds the last one in with the pseudo-groups — a row with no `data-category` counts as `'uncategorised'`, and no real id can collide with that because they all come out of `makeId()` as `cat_<random>`.
+Three places are not drop targets, and none of them highlights: the archived block (archiving is not a category, and it has its own menu entry), an archived row being dragged (it would land in a category it is not shown in), and the group the chat is already in. The `groupId` comparison folds the last one in with the pseudo-groups - a row with no `data-category` counts as `'uncategorised'`, and no real id can collide with that because they all come out of `makeId()` as `cat_<random>`.
 
 ### Not stealing the click
 
 A row opens the chat when you click it, which is the whole point of the row, so a drag has to be able to prove it was not one. Two guards:
 
-**A press only becomes a drag past 4px of travel.** Below that nothing happens at all — no capture, no chip, no listeners removed from anything — and the row's own click handler runs exactly as it did before.
+**A press only becomes a drag past 4px of travel.** Below that nothing happens at all - no capture, no chip, no listeners removed from anything - and the row's own click handler runs exactly as it did before.
 
-**The click after a drop is swallowed.** The browser sends one whether or not you meant it, and over a heading that click would fold the group away — so the drop installs a one-shot capture-phase listener on the document and takes it back off on the next turn of the event loop, whether or not a click ever arrives.
+**The click after a drop is swallowed.** The browser sends one whether or not you meant it, and over a heading that click would fold the group away - so the drop installs a one-shot capture-phase listener on the document and takes it back off on the next turn of the event loop, whether or not a click ever arrives.
 
 ### Why the listeners are on the document
 
 `pointermove`, `pointerup` and `pointercancel` all go on the document rather than the row. A press that flicks straight off the row would otherwise never see its own `pointerup`, and the listeners would leak.
 
-The pointer is captured, but **only once the drag is real** — not at `pointerdown`. Capturing retargets the compatibility mouse events too, and double-clicking a title to edit it goes through those. Capture is also wrapped in a `try`, because losing it costs the drag nothing inside the pane, which is where it happens, and is not worth taking the press down over.
+The pointer is captured, but **only once the drag is real** - not at `pointerdown`. Capturing retargets the compatibility mouse events too, and double-clicking a title to edit it goes through those. Capture is also wrapped in a `try`, because losing it costs the drag nothing inside the pane, which is where it happens, and is not worth taking the press down over.
 
 ### Autoscroll
 
-A group off the bottom of the pane cannot be reached by the pointer alone, and a list long enough to want grouping is long enough to need this. A `requestAnimationFrame` loop reads the last known pointer position each frame and scrolls when it is within 36px of an edge. The repaint after each scroll is the part that is easy to miss: the rows have moved under a pointer that has not, so the drop target has changed even though nothing was moved.
+A group off the bottom of the pane cannot be reached by the pointer alone, and a list long enough to want grouping is long enough to need this. A `requestAnimationFrame` loop reads the last known pointer position each frame and scrolls when it is within 36px of an edge. Each scroll needs a repaint: the rows have moved under a pointer that has not, so the drop target has changed even though nothing was moved.
 
 ### Empty categories
 
-A category with no chats in it draws no group, so there is nowhere to drop one to put the first chat in it. That is deliberate rather than overlooked — revealing empty headings mid-drag would move the list under the pointer, which is worse than the dead end it fixes. The `⋯` menu assigns a category without needing one on screen.
+A category with no chats in it draws no group, so there is nowhere to drop one to put the first chat in it. That is deliberate: revealing empty headings mid-drag would move the list under the pointer, which is worse than the dead end it fixes. The `⋯` menu assigns a category without needing one on screen.
 
-**Verified in the browser harness, not in a live VS Code window.** Real mouse drags emitted the right assignment and left no state behind; a real click still opened the chat. Scripted pointer events covered every branch: onto a heading, onto a row in another group, onto the group it is already in, onto Uncategorised, onto Archived, escaped mid-drag, pressed without moving, moved under the threshold, and a row in an ungrouped list carrying no drag at all. The autoscroll was watched running the harness to the bottom of a 3,200px list. VS Code's own webview host and screen-reader behaviour were not exercised.
+Verified in the browser harness, not in a live VS Code window. Real mouse drags emitted the right assignment and left no state behind; a real click still opened the chat. Scripted pointer events covered every branch: onto a heading, onto a row in another group, onto the group it is already in, onto Uncategorised, onto Archived, escaped mid-drag, pressed without moving, moved under the threshold, and a row in an ungrouped list carrying no drag at all. The autoscroll was watched running the harness to the bottom of a 3,200px list. VS Code's own webview host and screen-reader behaviour were not exercised.
 
-There is no probe for this one. Everything it decides — which group the pointer is in, whether that group can take the chat, how far to scroll — lives in `media/view.js` and reaches nothing a node script can require. What it ends up sending is `setCategory`, which is the same message the `⋯` menu has always sent.
+There is no probe for this one. Everything it decides - which group the pointer is in, whether that group can take the chat, how far to scroll - lives in `media/view.js` and reaches nothing a node script can require. What it ends up sending is `setCategory`, which is the same message the `⋯` menu has always sent.
 
 ## Selecting a set of chats
 
-Two things in this view wanted the word "selected" and they are not the same thing: the one chat the pane has opened, and the set of chats ticked for a bulk action. The first was renamed to **active** — `activeId`, `.row.active`, `aria-current` — which is what the provider had always called it (`activeSessionId`), and **selected** now means the set, with `aria-selected` and `aria-multiselectable` carrying it. Leaving both called "selected" was the shortest road to a bug that only shows up on someone else's machine.
+Two things in this view wanted the word "selected" and they are not the same thing: the one chat the pane has opened, and the set of chats ticked for a bulk action. The first was renamed to **active** - `activeId`, `.row.active`, `aria-current` - which is what the provider had always called it (`activeSessionId`), and **selected** now means the set, with `aria-selected` and `aria-multiselectable` carrying it. Leaving both called "selected" was the shortest road to a bug that only shows up on someone else's machine.
 
-**Ticked rows are drawn twice over.** A tint, and a change of shape. The tint is a `::before` overlay for the same reason the drop target's is an `::after` one — the row underneath is already carrying a category wash, a hover, or the opened-row background, and the selection has to read the same over all three. And it deliberately does **not** use `list.inactiveSelectionBackground`, which is what the name suggests: that colour is opaque in every stock theme, so laying it over a row paints the category wash out entirely. It mixes `list.activeSelectionBackground` to 55% instead.
+**Ticked rows are drawn twice over.** A tint, and a change of shape. The tint is a `::before` overlay for the same reason the drop target's is an `::after` one - the row underneath is already carrying a category wash, a hover, or the opened-row background, and the selection has to read the same over all three. And it deliberately does **not** use `list.inactiveSelectionBackground`, which is what the name suggests: that colour is opaque in every stock theme, so laying it over a row paints the category wash out entirely. It mixes `list.activeSelectionBackground` to 55% instead.
 
-The shape change is the dot going from a circle to a rounded square. A tint alone is too easy to lose against a row already washed with its category colour, and shape costs no layout — growing the dot instead would shift every title sideways as rows went in and out of the set.
+The shape change is the dot going from a circle to a rounded square. A tint alone is too easy to lose against a row already washed with its category colour, and shape costs no layout - growing the dot instead would shift every title sideways as rows went in and out of the set.
 
 ### The group heading's tick
 
-It reads the group's **chats**, not its rows. A collapsed group has no rows in the DOM at all — that is how collapse is implemented here — and its heading still ticks every chat in it. `sectionHeader` takes the session ids rather than a count for exactly this; the count is `sessionIds.length`.
+It reads the group's **chats**, not its rows. A collapsed group has no rows in the DOM at all - that is how collapse is implemented here - and its heading still ticks every chat in it. `sectionHeader` takes the session ids rather than a count for exactly this; the count is `sessionIds.length`.
 
 Three states, because two would lie: solid when all of a group is ticked, a dash when only some is, empty when none. It sits inside a heading whose whole area toggles the fold, so it stops its own click from getting there.
 
 ### The bar stands where the toolbar stands
 
-Not underneath it. The toolbar is `position: sticky; top: 0`, and a second bar below it would need to know the first one's height to stick under it — a number that changes with the font. Taking the same slot inherits the stickiness for free, and the count and the Archive button cannot be scrolled away from. Nothing in the toolbar is any use mid-selection anyway.
+Not underneath it. The toolbar is `position: sticky; top: 0`, and a second bar below it would need to know the first one's height to stick under it - a number that changes with the font. Taking the same slot inherits the stickiness for free, and the count and the Archive button cannot be scrolled away from. Nothing in the toolbar is any use mid-selection anyway.
 
 Each button counts only what it would actually move, and is absent when that count is zero. A mixed selection gets both **Archive** and **Restore**; neither is ever a no-op you have to guess at.
 
 ### Bulk writes are one write
 
-`setArchivedMany` and `setCategoryMany` take the list, write the memento once and fire `onDidChange` once. Archiving eighty chats one call at a time would be eighty writes and eighty repaints. An already-archived chat keeps the date it already had — the same rule `seedArchived` follows, so a bulk pass over a list that happens to include it does not restamp it — and a pass that changes nothing writes nothing.
+`setArchivedMany` and `setCategoryMany` take the list, write the memento once and fire `onDidChange` once. Archiving eighty chats one call at a time would be eighty writes and eighty repaints. An already-archived chat keeps the date it already had - the same rule `seedArchived` follows, so a bulk pass over a list that happens to include it does not restamp it - and a pass that changes nothing writes nothing.
 
 `probe:archive` covers both, including the count each returns, that the seed's one-way flag is never set by a hand archive, and that archiving and categorising stay on separate axes.
 
@@ -400,11 +398,11 @@ The bulk actions ride on top of two gestures that already existed on a row, and 
 - **A plain click still opens the chat**, and abandons the selection while it does. That is the bargain every list on this desktop makes.
 - **Dragging a ticked row carries the whole set.** Leaving the other nineteen behind is the surprising reading of that gesture. `dragged()` returns the set if the row under the pointer is in it, else just that row, and the chip says `N chats` instead of a title.
 
-**Verified in the browser harness, not in a live VS Code window.** Sixteen cases through dispatched events against the real compiled `view.js`: group tick and untick, tri-state coverage, ctrl-click, shift-range, a range crossing a group boundary, a mixed live/archived selection producing `Archive 1 / Restore 2`, both actions' message shapes, Clear, Escape, a plain click clearing the set, ctrl+Enter from the keyboard, dragging one of a ticked set (`setCategoryMany` ×6, chip reads "6 chats", six rows dimmed), dragging one outside it (single `setCategory`, set untouched), a collapsed group ticking whole, and the post-drop click being swallowed exactly once.
+Verified in the browser harness, not in a live VS Code window. Sixteen cases through dispatched events against the real compiled `view.js`: group tick and untick, tri-state coverage, ctrl-click, shift-range, a range crossing a group boundary, a mixed live/archived selection producing `Archive 1 / Restore 2`, both actions' message shapes, Clear, Escape, a plain click clearing the set, ctrl+Enter from the keyboard, dragging one of a ticked set (`setCategoryMany` ×6, chip reads "6 chats", six rows dimmed), dragging one outside it (single `setCategory`, set untouched), a collapsed group ticking whole, and the post-drop click being swallowed exactly once.
 
-The clicks were dispatched rather than made with a real mouse: the Browser pane in this session accepted screenshots but timed out on real input. Modifier clicks go through the same listener path with no capture or retargeting subtleties — unlike the drag, which *was* driven with a real mouse when that feature was built — but that is the gap.
+The clicks were dispatched rather than made with a real mouse: the Browser pane in this session accepted screenshots but timed out on real input. Modifier clicks go through the same listener path with no capture or retargeting subtleties - unlike the drag, which *was* driven with a real mouse when that feature was built - but that is the gap.
 
-One trap worth writing down because it cost time twice: a suite that runs synchronously will have its next click eaten by the previous drop's one-shot click-swallow, which only comes off on the next turn of the event loop. Two results read as product bugs and were neither. Put an `await` between cases.
+This cost time twice: a suite that runs synchronously will have its next click eaten by the previous drop's one-shot click-swallow, which only comes off on the next turn of the event loop. Two results read as product bugs and were neither. Put an `await` between cases.
 
 ## Icons
 
@@ -419,7 +417,7 @@ One source logo, three derivatives, built by `scripts/build-icons.ps1`:
 
 **The activity bar throws your colours away.** `toCompositeBarActionItem` in the workbench bundle builds a `-webkit-mask` rule for any container icon contributed as a file path, so only the alpha channel survives and the whole thing renders in one theme colour. Hand it the full-colour logo and you get a solid blob.
 
-So the bar gets a version whose alpha traces the black linework and drops the gradient — the frames, the brim and the mouth stay, the lenses and face become holes. The script also writes `dev/activity-preview.png`, which composites that mask in white at 24px, 48px and 128px, because 24px is too small to judge any other way.
+So the bar gets a version whose alpha traces the black linework and drops the gradient - the frames, the brim and the mouth stay, the lenses and face become holes. The script also writes `dev/activity-preview.png`, which composites that mask in white at 24px, 48px and 128px, because 24px is too small to judge any other way.
 
 The source has a stray 25%-alpha purple line down column 535, full height, left behind by whatever drew it. Every derivative repairs it by interpolating the neighbouring columns. Fix it upstream and the repair becomes a no-op.
 
@@ -429,7 +427,7 @@ powershell -File scripts/build-icons.ps1
 
 ## Verifying without launching anything
 
-Everything that doesn't need `vscode` is kept free of it on purpose, so it can be exercised from plain node against this machine's real session files.
+Everything that doesn't need `vscode` is kept free of it, so it can be exercised from plain node against this machine's real session files.
 
 The read model, URI round-trips and both sort orders:
 
@@ -437,7 +435,7 @@ The read model, URI round-trips and both sort orders:
 npm run probe
 ```
 
-The subtitle input — the last-exchange reader over every session on the machine, plus the answer-cleanup cases. `--verbose` prints what each session yields, `--prompt` prints what the model would actually be sent:
+The subtitle input - the last-exchange reader over every session on the machine, plus the answer-cleanup cases. `--verbose` prints what each session yields, `--prompt` prints what the model would actually be sent:
 
 ```bash
 npm run probe:exchange
@@ -449,19 +447,19 @@ What the archive seed would take from VS Code's own store, across every workspac
 npm run probe:archive
 ```
 
-A forked session's giant single-line header, built as fixtures rather than depending on a fork existing on this machine — the big-header fallback, the adversarial content inside it, and that a small or genuinely corrupt header is left on the strict path untouched:
+A forked session's giant single-line header, built as fixtures rather than depending on a fork existing on this machine - the big-header fallback, the adversarial content inside it, and that a small or genuinely corrupt header is left on the strict path untouched:
 
 ```bash
 npm run probe:fork-header
 ```
 
-What the tail scan reads a turn as, also from fixtures, because the two states worth checking cannot be found lying around on a disk — a chat is only parked on a confirmation while it is parked, and the burst of stale `value:4` records a reopened session emits is the thing most likely to be mistaken for one:
+What the tail scan reads a turn as, also from fixtures, because the two states worth checking cannot be found lying around on a disk - a chat is only parked on a confirmation while it is parked, and the burst of stale `value:4` records a reopened session emits is the thing most likely to be mistaken for one:
 
 ```bash
 npm run probe:turn
 ```
 
-What reordering a category does to the list, from a stubbed memento — the two directions a move can go, the four ways it can change nothing, and a pane a repaint behind the store:
+What reordering a category does to the list, from a stubbed memento - the two directions a move can go, the four ways it can change nothing, and a pane a repaint behind the store:
 
 ```bash
 npm run probe:order
@@ -481,15 +479,15 @@ The README shot, six panes across both themes with every config surface open:
 node scripts/build-screenshot.mjs
 ```
 
-It renders the real `view.css` and `view.js` through headless Chrome rather than a hand-drawn mock, so the picture can't drift from what the extension actually paints. Both builders take their display text from `dev/screenshot-content.json` — edit that, not the scripts.
+It renders the real `view.css` and `view.js` through headless Chrome rather than a hand-drawn mock, so the picture can't drift from what the extension actually paints. Both builders take their display text from `dev/screenshot-content.json` - edit that, not the scripts.
 
-Two things it has to work around. Every pane runs its own copy of `view.js`, but `closePopovers()` and the document click listener are global, so an open menu gets torn down by the next pane that mounts — each one is lifted out as a static clone and put back at the end. And those clones live on `<body>`, outside any `.pane`, so they carry the theme variables themselves or they paint with no background at all.
+Two things it has to work around. Every pane runs its own copy of `view.js`, but `closePopovers()` and the document click listener are global, so an open menu gets torn down by the next pane that mounts - each one is lifted out as a static clone and put back at the end. And those clones live on `<body>`, outside any `.pane`, so they carry the theme variables themselves or they paint with no background at all.
 
 ## Permission level
 
-Every session file carries the level its picker is set to. `inputState.permissionLevel` is in the `kind:0` header on all 61 sessions here, so `readFirstLine` already has it, and moving the picker mid-session writes `{"kind":1,"k":["inputState","permissionLevel"]}` — the same record shape as `inputText`, picked up in the pass `deltaScan` was already making. Neither costs a byte of extra I/O.
+Every session file carries the level its picker is set to. `inputState.permissionLevel` is in the `kind:0` header on all 61 sessions here, so `readFirstLine` already has it, and moving the picker mid-session writes `{"kind":1,"k":["inputState","permissionLevel"]}` - the same record shape as `inputText`, picked up in the pass `deltaScan` was already making. Neither costs a byte of extra I/O.
 
-The delta half is not optional. Reading the header alone finds one non-default session out of 62; the patches take that to seven, because most of them were switched after the session started.
+The delta read is required. Reading the header alone finds one non-default session out of 62; the patches take that to seven, because most of them were switched after the session started.
 
 | Level | Picker calls it | Shown as |
 |---|---|---|
@@ -497,15 +495,15 @@ The delta half is not optional. Reading the header alone finds one non-default s
 | `assisted` | Assisted permissions | A quiet outlined pill. |
 | `autoApprove` | **Allow all** | An amber pill. |
 | `autopilot` | Autopilot (Preview) | An amber pill. |
-| anything else | — | The raw value, in the quiet style. |
+| anything else | - | The raw value, in the quiet style. |
 
-Labels come from the workbench's own strings, resolved out of `nls.messages.json` rather than guessed. `autoApprove` is the one that catches people: the picker calls it **Allow all**, so a pill reading "Auto-approve" would disagree with the thing the user actually clicked.
+Labels come from the workbench's own strings, resolved out of `nls.messages.json`. `autoApprove` is the one that catches people: the picker calls it **Allow all**, so a pill reading "Auto-approve" would disagree with the thing the user actually clicked.
 
-The loud/quiet split does **not** come from the `elevated` flag — `c7o()` sets that on all three non-default levels. It comes from the risk map beside it, which scores `assisted` 1 and the other two 2. That matches what they do: assisted puts an LLM judge in front of every tool call and only auto-runs what the judge approves, while the other two auto-approve everything.
+The loud/quiet split does **not** come from the `elevated` flag - `c7o()` sets that on all three non-default levels. It comes from the risk map beside it, which scores `assisted` 1 and the other two 2. That matches what they do: assisted puts an LLM judge in front of every tool call and only auto-runs what the judge approves, while the other two auto-approve everything.
 
 That last row is deliberate. An unrecognised level is kept verbatim rather than folded into `default`, so a level added upstream shows up as an unfamiliar pill instead of silently reading as the safe one. The legacy spellings `manual` and `allowAll` are mapped, matching the workbench's own migration.
 
-**The pill is what the next request will run as, not what past ones ran as.** One session here sits at `autopilot` while its only completed request ran at `default` — the picker moved afterwards. Per-request history lives at `requests[].modeInfo.permissionLevel`, and only 10 of 177 request records put it inside the 2 KB prefix cap: median offset 3227 bytes, worst 114 KB. Reading it for the list means reading whole request payloads, which is the exact thing the cap exists to prevent. If it is ever wanted, it belongs in `sessionContent.ts` on demand.
+The pill is what the next request will run as, not what past ones ran as. One session here sits at `autopilot` while its only completed request ran at `default` - the picker moved afterwards. Per-request history lives at `requests[].modeInfo.permissionLevel`, and only 10 of 177 request records put it inside the 2 KB prefix cap: median offset 3227 bytes, worst 114 KB. Reading it for the list means reading whole request payloads, which is the exact thing the cap exists to prevent. If it is ever wanted, it belongs in `sessionContent.ts` on demand.
 
 `npm run probe` prints the distribution, so a parse that stops finding levels is visible without opening VS Code.
 
@@ -515,15 +513,15 @@ The picker is one of several ways a session ends up auto-approving things, and i
 
 | Action | Lands in | Readable |
 |---|---|---|
-| Picker → Allow all / Autopilot / Assisted | `inputState.permissionLevel` in the session file | Yes — this is the pill |
+| Picker → Allow all / Autopilot / Assisted | `inputState.permissionLevel` in the session file | Yes - this is the pill |
 | **Allow All Commands in this Session** | `terminalChatService._sessionAutoApprovalEnabled`, an in-memory `Map` | No |
 | **Allow `git …` in this Session** | `_sessionAutoApproveRules`, same story | No |
 | Allow … in this Workspace / Always Allow | the `chat.tools.terminal.autoApprove` setting | Yes, but it is global rather than per-session |
-| **Enable Auto Approve…** | `chat.tools.terminal.autoApprove.warningAccepted`, `StorageScope.APPLICATION` | By inspection, yes. Not from an extension, and one value for the whole install — see below |
+| **Enable Auto Approve…** | `chat.tools.terminal.autoApprove.warningAccepted`, `StorageScope.APPLICATION` | By inspection, yes. Not from an extension, and one value for the whole install - see below |
 
 The two session-scoped ones are in-memory only and go when the window reloads. That is deliberate on the workbench's part: `terminalChat.toolSessionMappings` is persisted through `_storageService.store` a few lines above them in the same class, and these two are not.
 
-There is a trace after the event, and it is **one-way — do not build on it**. The confirmation writes its outcome into the request payload as `autoApproveInfo`, so `"All commands will be auto approved for this session"` is greppable, 13 occurrences across 8 sessions here. Nothing records the state being turned off:
+There is a trace after the event, and it is one-way - do not build on it. The confirmation writes its outcome into the request payload as `autoApproveInfo`, so `"All commands will be auto approved for this session"` is greppable, 13 occurrences across 8 sessions here. Nothing records the state being turned off:
 
 - the Disable link runs `setChatSessionAutoApproval(resource, false)`, which only deletes a key from an in-memory `Map`
 - tool invocations are appended and never rewritten. Across all 62 session files the only `kind:1` patches are token counts, `modelState`, `result`, `elapsedMs`, `followups`, `copilotCredits`, `outputBuffer`, `responseMarkdownInfo`, `contentReferences`, the `inputState` fields and `customTitle`. `autoApproveInfo` is not among them
@@ -536,7 +534,7 @@ The settings levers are the two-way ones: `chat.tools.terminal.enableAutoApprove
 
 ### Detecting live session approval
 
-The one route the pill cannot see is "Allow All Commands in this Session", and on a machine where policy blocks the elevated picker levels it is the only route left. `ChatToolsAutoApprove: false` makes `t_e()` return false so the picker levels do nothing, while `ChatToolsTerminalEnableAutoApprove` stays true — and the session path checks only the latter:
+The one route the pill cannot see is "Allow All Commands in this Session", and on a machine where policy blocks the elevated picker levels it is the only route left. `ChatToolsAutoApprove: false` makes `t_e()` return false so the picker levels do nothing, while `ChatToolsTerminalEnableAutoApprove` stays true - and the session path checks only the latter:
 
 ```js
 if (configurationService.getValue("chat.tools.terminal.enableAutoApprove") === true
@@ -552,11 +550,11 @@ if (configurationService.getValue("chat.tools.terminal.enableAutoApprove") === t
 
 **The off-edge is an absence.** Clicking Disable writes nothing, but the next terminal command then records no marker, so a `run_in_terminal` with no marker ahead of it clears the flag. Both edges are observable inside one window's life. Of the 8 sessions here, 5 end approved and 3 end stopped, so the machine flips both ways on real data.
 
-Two details the implementation depends on, both measured rather than assumed. The marker sits *before* the toolId of its own invocation — the interleaving reads `MMTMMT…`, two markers per command — so a toolId closes a window and is judged on what preceded it. And a single appended record holds up to 170 terminal invocations here, which is why the scan is an ordered pass over bytes rather than anything line-shaped.
+Two details the implementation depends on, both measured. The marker sits *before* the toolId of its own invocation - the interleaving reads `MMTMMT…`, two markers per command - so a toolId closes a window and is judged on what preceded it. And a single appended record holds up to 170 terminal invocations here, which is why the scan is an ordered pass over bytes rather than anything line-shaped.
 
-Cost is the size of the delta, not the session: files are append-only, so the tracker keeps a byte offset and only advances it to a record boundary, leaving a half-written line to be re-read. Median append is 70 bytes, p90 12 KB, p99 317 KB, with one 23 MB outlier. Nothing is parsed and no content is extracted — it is a fixed-string search for two ids.
+Cost is the size of the delta, not the session: files are append-only, so the tracker keeps a byte offset and only advances it to a record boundary, leaving a half-written line to be re-read. Median append is 70 bytes, p90 12 KB, p99 317 KB, with one 23 MB outlier. Nothing is parsed and no content is extracted - it is a fixed-string search for two ids.
 
-**That offset has to be counted in bytes.** The scan searches the raw buffer rather than a decoded string, and the reason is the offset it reports rather than the search itself. Decode first and every index becomes a character count, which runs short of the byte offset by one for each extra byte of every multi-byte character in the range — 28 of the 62 sessions here carry enough non-ASCII for that, the worst of them short by 15 KB across 50 MB. The next scan then resumes mid-record, short of where the last one stopped, and a resume that lands between a marker and the command it approved sees that command with no marker ahead of it, which clears the flag on a session still approving. Both patterns are ASCII, so a byte search finds exactly what a text search finds, and the index it yields is already a seek position.
+That offset has to be counted in bytes. The scan searches the raw buffer rather than a decoded string, and the reason is the offset it reports rather than the search itself. Decode first and every index becomes a character count, which runs short of the byte offset by one for each extra byte of every multi-byte character in the range - 28 of the 62 sessions here carry enough non-ASCII for that, the worst of them short by 15 KB across 50 MB. The next scan then resumes mid-record, short of where the last one stopped, and a resume that lands between a marker and the command it approved sees that command with no marker ahead of it, which clears the flag on a session still approving. Both patterns are ASCII, so a byte search finds exactly what a text search finds, and the index it yields is already a seek position.
 
 Known limits, all accepted:
 
@@ -564,26 +562,26 @@ Known limits, all accepted:
 - a session approved in another window flags here too. It genuinely is auto-approving, just not in this window's map
 - with no policy in the way, an elevated picker level filters the session analyzer out entirely (`Si = it ? analyzers.filter(z => !(z instanceof ZEe)) : analyzers`), so the marker never appears. The permission pill covers that case, which is why the two indicators are complementary rather than redundant
 
-`npm run probe` reports the distribution. It scans from the top rather than from a baseline, so it reports history rather than liveness — enough to prove the marker still parses out of real files. It also replays every marker-carrying session as seven appends, resuming each time from the offset the previous scan returned, and asserts that each of those offsets sits immediately after a newline. The assertion is the half that bites. A drifting offset only flips a verdict when it happens to land between a marker and its command, so the replay on its own passed for a while against offsets that were wrong on 28 of the 62 files here.
+`npm run probe` reports the distribution. It scans from the top rather than from a baseline, so it reports history rather than liveness - enough to prove the marker still parses out of real files. It also replays every marker-carrying session as seven appends, resuming each time from the offset the previous scan returned, and asserts that each of those offsets sits immediately after a newline. The assertion is the half that bites. A drifting offset only flips a verdict when it happens to land between a marker and its command, so the replay on its own passed for a while against offsets that were wrong on 28 of the 62 files here.
 
 ### Retrieving warningAccepted anyway
 
-It can be read, read-only, two ways — worth writing down because "you can't get it" is wrong and someone will find it:
+It can be read, read-only, two ways:
 
 | Path | What is there |
 |---|---|
 | `globalStorage/state.vscdb` | the SQLite table leaf stores the key immediately followed by its value, so a byte scan finds `…warningAccepted` then `true` |
 | `sync/globalState/lastSyncglobalState.json` | plain JSON: `{"version":1,"value":"true","scope":0}` |
 
-Neither belongs in the extension, and the reason is the value rather than the file. It is application-scoped, so every row in the list reads the same thing and it cannot tell one session from another — a badge that says the same word about all 600 of your chats is wallpaper. The archive seed does now read `state.vscdb`, so the file itself is no longer the objection; what still applies there applies here too, that a byte scan of a live database is at the mercy of page moves and a `-wal` that may hold a newer value. The sync file exists only with Settings Sync switched on and caches the last sync rather than the present.
+Neither belongs in the extension, and the reason is the value rather than the file. It is application-scoped, so every row in the list reads the same thing and it cannot tell one session from another - a badge that says the same word about all 600 of your chats is wallpaper. The archive seed does now read `state.vscdb`, so the file itself is no longer the objection; what still applies there applies here too, that a byte scan of a live database is at the mercy of page moves and a `-wal` that may hold a newer value. The sync file exists only with Settings Sync switched on and caches the last sync rather than the present.
 
-There is a trap in searching session files for the string. It matches chats that merely *discuss* the flag. Two sessions here contain it: one has 32 hits and genuine approval markers, the other has a single hit inside a PowerShell command typed while researching it and no approval anywhere. The string tracks who typed the flag name, not the state — the per-session evidence is `autoApproveInfo`, and that is the one-way trace above.
+Searching session files for the string also matches chats that merely *discuss* the flag. Two sessions here contain it: one has 32 hits and genuine approval markers, the other has a single hit inside a PowerShell command typed while researching it and no approval anywhere. The string tracks who typed the flag name, not the state - the per-session evidence is `autoApproveInfo`, and that is the one-way trace above.
 
-`enableAutoApprove` is **not** a readable stand-in for `warningAccepted`, tempting as it looks. Whether the terminal tool may auto-approve is an `AND` of three things — the tool being eligible, `enableAutoApprove === true`, and `warningAccepted` — and only the middle one is reachable from an extension. The config-change listener runs one way: setting `enableAutoApprove` to anything but `true` deletes `warningAccepted`, and nothing sets it. So `false` proves auto-approve is off, while `true` proves nothing at all. Since the setting is registered `default: true`, `true` is also what almost every machine reports. The negative is provable and the positive never is, which is the wrong way round for a warning.
+`enableAutoApprove` is **not** a readable stand-in for `warningAccepted`, tempting as it looks. Whether the terminal tool may auto-approve is an `AND` of three things - the tool being eligible, `enableAutoApprove === true`, and `warningAccepted` - and only the middle one is reachable from an extension. The config-change listener runs one way: setting `enableAutoApprove` to anything but `true` deletes `warningAccepted`, and nothing sets it. So `false` proves auto-approve is off, while `true` proves nothing at all. Since the setting is registered `default: true`, `true` is also what almost every machine reports. The negative is provable and the positive never is, which is the wrong way round for a warning.
 
 ## Turn state
 
-Whether a chat is working, waiting on you, or finished. The workbench knows exactly — `ChatModel` carries `requestInProgress`, `hasActiveRequest` and `requestNeedsInput` as observables, and its agents status bar badges them as **in progress** and **needs input** — but all three live in memory behind `IChatService`, and nothing projects them out. The one place they surface as data is the voice agent's `get_session_info` tool dispatcher, which is an internal switch rather than anything registered with `vscode.lm`.
+Whether a chat is working, waiting on you, or finished. The workbench knows exactly - `ChatModel` carries `requestInProgress`, `hasActiveRequest` and `requestNeedsInput` as observables, and its agents status bar badges them as **in progress** and **needs input** - but all three live in memory behind `IChatService`, and nothing projects them out. The one place they surface as data is the voice agent's `get_session_info` tool dispatcher, which is an internal switch rather than anything registered with `vscode.lm`.
 
 So it comes off the file, from four record shapes.
 
@@ -597,7 +595,7 @@ A turn opens with a bare append to the requests array and closes when its result
 {"kind":1,"k":["requests",N,"modelState"],"v":{"value":X}}
 ```
 
-`modelState` is `ChatResponseModel._modelState`, and the values are pinned by the workbench's own accessors — `isComplete` is `value !== 0 && value !== 4`, `isCanceled` is `value === 2`, and the pending-confirmation observer does `_modelState.set({value: 4})` on the way in and `{value: 0}` on the way out:
+`modelState` is `ChatResponseModel._modelState`, and the values are pinned by the workbench's own accessors - `isComplete` is `value !== 0 && value !== 4`, `isCanceled` is `value === 2`, and the pending-confirmation observer does `_modelState.set({value: 4})` on the way in and `{value: 0}` on the way out:
 
 | value | meaning |
 |---|---|
@@ -605,11 +603,11 @@ A turn opens with a bare append to the requests array and closes when its result
 | 1 | completed |
 | 2 | cancelled |
 | 3 | errored |
-| 4 | parked on a confirmation — `requestNeedsInput` |
+| 4 | parked on a confirmation - `requestNeedsInput` |
 
-**Only the patch log carries 0 and 4.** `toJSON()` rewrites both to `{value: 2, completedAt: now}`, so anything reading a serialised session sees every unfinished turn as cancelled. Across the sessions here the log holds 47 fours and 30 zeros; the headers hold none.
+Only the patch log carries 0 and 4. `toJSON()` rewrites both to `{value: 2, completedAt: now}`, so anything reading a serialised session sees every unfinished turn as cancelled. Across the sessions here the log holds 47 fours and 30 zeros; the headers hold none.
 
-There is no other route to "waiting". A tool call sitting on an approval prompt writes nothing of its own — all 15,417 `toolInvocationSerialized` parts on this machine are `isComplete: true`, so the invocation only reaches disk once it has already run.
+There is no other route to "waiting". A tool call sitting on an approval prompt writes nothing of its own - all 15,417 `toolInvocationSerialized` parts on this machine are `isComplete: true`, so the invocation only reaches disk once it has already run.
 
 ### The state machine
 
@@ -621,11 +619,11 @@ APPEND   [N:modelState{4}  N:modelState{0}]*   N:result   N:modelState{1|2|3}
 
 so the scan arms on an append, disarms on a result or a terminal state, and only lets a `modelState` speak while armed.
 
-That guard is not tidiness. **Reopening an old session re-emits `value:4` for turns that closed hours ago** — `isPendingConfirmation` reads `!isUsed` on confirmation parts, and a "Continue to iterate?" widget nobody ever clicked stays unused forever. The largest session here emitted seven of them in one burst on reload, plus a re-written result for an older index. Every one of them lands *after* its own result, which is the only thing separating them from a live confirmation, and the arming rule is what throws them out.
+Reopening an old session re-emits `value:4` for turns that closed hours ago - `isPendingConfirmation` reads `!isUsed` on confirmation parts, and a "Continue to iterate?" widget nobody ever clicked stays unused forever. The largest session here emitted seven of them in one burst on reload, plus a re-written result for an older index. Every one of them lands *after* its own result, which is the only thing separating them from a live confirmation, and the arming rule is what throws them out.
 
 ### Byte needles, not a parse
 
-The scan shares `scanTail` with the auto-approval reading — one pass over the appended bytes, five fixed strings, nothing decoded. That is the same argument the approval section makes about byte offsets, and it now carries a second reading on the same offsets.
+The scan shares `scanTail` with the auto-approval reading - one pass over the appended bytes, five fixed strings, nothing decoded. That is the same argument the approval section makes about byte offsets, and it now carries a second reading on the same offsets.
 
 Three of the needles are new:
 
@@ -641,7 +639,7 @@ The model state is the one needle whose meaning is the byte *after* it, which ma
 
 ### Live, versus merely open
 
-A turn stays open forever if the window that opened it went away — the result that would have closed it never gets written. Fifteen sessions on this disk are sitting like that, and `npm run probe` prints the youngest, currently sixty hours stale.
+A turn stays open forever if the window that opened it went away - the result that would have closed it never gets written. Fifteen sessions on this disk are sitting like that, and `npm run probe` prints the youngest, currently sixty hours stale.
 
 So `sessionsView` only reads a turn as live when the file has also moved inside `chatTags.recentMinutes`. That knob rather than `activeSeconds`, because a single long tool call can leave a genuinely working chat silent for minutes and a row that stops pulsing halfway through a build is worse than one that keeps going a little long.
 
@@ -649,19 +647,19 @@ So `sessionsView` only reads a turn as live when the file has also moved inside 
 
 The approval reading baselines at activation and reads nothing behind it, because the workbench's approval map is per-window. Turn state is the opposite: a turn open when the extension host started is a fact about the window we are in.
 
-So the first pass reads the last 256 KB of each file and keeps only the turn state out of it — the offset still lands at the end, so those history bytes never reach the approval reading. Truncation can only ever make the machine say less: starting mid-file leaves it unarmed, and unarmed means unknown, which is the behaviour there was before any of this.
+So the first pass reads the last 256 KB of each file and keeps only the turn state out of it - the offset still lands at the end, so those history bytes never reach the approval reading. Truncation can only ever make the machine say less: starting mid-file leaves it unarmed, and unarmed means unknown, which is the behaviour there was before any of this.
 
 ## Model, and how full its window is
 
-Two readings, one setting, three readers — and the interesting rule is the one about when *not* to answer.
+Two readings, one setting, three readers - and the interesting rule is the one about when *not* to answer.
 
 Both facts are in the session file. The picker's value is `inputState.selectedModel`, written into the header at creation and re-written as a patch every time it moves, which is exactly the shape `permissionLevel` already has. Usage is `requests[n].promptTokens`: the size of the prompt actually sent, patched over and over as a turn runs.
 
-`readSelectedModel` in `core/sessionModel.ts` is the only place that knows the shape. `metadata.name` is the label — `Auto` stays `Auto`, because that genuinely is what the chat is set to and the model Auto resolved to is buried in a request payload past every cheap read here — and `metadata.maxInputTokens` is the window. A nameless entry falls back to the identifier, which is ugly and still beats a blank.
+`readSelectedModel` in `core/sessionModel.ts` is the only place that knows the shape. `metadata.name` is the label - `Auto` stays `Auto`, because that genuinely is what the chat is set to and the model Auto resolved to is buried in a request payload past every cheap read here - and `metadata.maxInputTokens` is the window. A nameless entry falls back to the identifier, which is ugly and still beats a blank.
 
 ### promptTokens is one prompt, not a total
 
-Measured across a real 49 MB session: it climbs within a turn as tool results accumulate — request 5 went 63,601 to 394,984 across fifty-two records — and it *falls* between turns when the conversation gets trimmed. That is why it is a live context reading rather than a running cost, and why the tooltip says so.
+Measured across a real 49 MB session: it climbs within a turn as tool results accumulate - request 5 went 63,601 to 394,984 across fifty-two records - and it *falls* between turns when the conversation gets trimmed. That is why it is a live context reading rather than a running cost, and why the tooltip says so.
 
 ### Why two readers, and what each is for
 
@@ -676,7 +674,7 @@ The forward pass already ran for the title, so the model costs nothing and rides
 
 ### The needle
 
-`,"promptTokens"],"v":` and then a run of digits, read as bytes in the same ordered pass as the other five. The closing bracket is part of the needle so `promptTokenDetails` — which shares the prefix and carries an array of percentages — cannot be mistaken for it. A digit run that reaches the end of a chunk is dropped rather than guessed, exactly as the model state's single digit is, and the overlap reads the whole record on the next pass.
+`,"promptTokens"],"v":` and then a run of digits, read as bytes in the same ordered pass as the other five. The closing bracket is part of the needle so `promptTokenDetails` - which shares the prefix and carries an array of percentages - cannot be mistaken for it. A digit run that reaches the end of a chunk is dropped rather than guessed, exactly as the model state's single digit is, and the overlap reads the whole record on the next pass.
 
 Counted two ways over the session files on this machine, raw byte search against a structural pass over record heads: 1102 hits, agreeing exactly. `scanTail` over all 59 files, 120 MB, returned the same value a structural pass did in every one.
 
@@ -684,25 +682,25 @@ Counted two ways over the session files on this machine, raw byte search against
 
 - **A chat whose provider never reported a size gets the model alone.** Eighteen of the 59 sessions here carry a count; the other 41 say nothing and nothing is invented for them.
 - **Two of those eighteen start blank.** Their newest measurement sits 3.6 MB and 13.7 MB back from the end of the file, past the 256 KB seed window; the forward pass now reads that far. They fill in the moment the chat next writes anything.
-- **A fork names no model.** VS Code writes `inputState` *after* the requests array, so a fork's embedded history pushes it past the header prefix cap, and only a delta can recover it. One such file on this machine has a usable token count and no model — and draws no chip, because a raw token count with no window to measure it against is not a context reading.
+- **A fork names no model.** VS Code writes `inputState` *after* the requests array, so a fork's embedded history pushes it past the header prefix cap, and only a delta can recover it. One such file on this machine has a usable token count and no model - and draws no chip, because a raw token count with no window to measure it against is not a context reading.
 
 ### The colour is not the obvious token
 
-`inputValidation.warningForeground` is what the elevated permission pill asks for, and it is `null` in all four stock themes — the pill only reads amber because its colour comes from `warningBackground` and `warningBorder`. As a *text* colour it resolves to plain foreground, so the chip uses `editorWarning.foreground` and `errorForeground`, both of which every base theme defines. Both harnesses carry the stock values now; without them the preview would have shown a full context looking exactly like an empty one.
+`inputValidation.warningForeground` is what the elevated permission pill asks for, and it is `null` in all four stock themes - the pill only reads amber because its colour comes from `warningBackground` and `warningBorder`. As a *text* colour it resolves to plain foreground, so the chip uses `editorWarning.foreground` and `errorForeground`, both of which every base theme defines. Both harnesses carry the stock values now; without them the preview would have shown a full context looking exactly like an empty one.
 
 ### The chip loses no fight it should win
 
-It sits at the end of the subtitle line, and the two of them are competing for a sidebar's width. `flex-shrink: 0` on the chip against the subtitle's `1`, capped at 55% of the line. Letting them shrink together looked reasonable and was measurably wrong: at a 340px pane the model name ellipsized away to nothing and the chip drew a bar with no indication of what it was measuring. Within the chip only the name gives — the meter and the number are both `flex: 0 0 auto`, so what gets cut is never the reading.
+It sits at the end of the subtitle line, and the two of them are competing for a sidebar's width. `flex-shrink: 0` on the chip against the subtitle's `1`, capped at 55% of the line. Letting them shrink together looked reasonable and was measurably wrong: at a 340px pane the model name ellipsized away to nothing and the chip drew a bar with no indication of what it was measuring. Within the chip only the name gives - the meter and the number are both `flex: 0 0 auto`, so what gets cut is never the reading.
 
 ### Verified
 
-`npm run probe:model` — 33 checks over the shape, the forward pass, the tail pass and the merge, including a `selectedModel` value cut by the record prefix cap, a file past the forward cap, and a prompt size whose digits straddle a 256 KB chunk boundary. Against real data: `readSession` and the tracker agreed on all twelve sessions where both had a number, and disagreed on none.
+`npm run probe:model` - 33 checks over the shape, the forward pass, the tail pass and the merge, including a `selectedModel` value cut by the record prefix cap, a file past the forward cap, and a prompt size whose digits straddle a 256 KB chunk boundary. Against real data: `readSession` and the tracker agreed on all twelve sessions where both had a number, and disagreed on none.
 
 The chip itself was eyeballed in `dev/preview.html` at a real 340px pane in both themes, with the widths measured rather than judged by eye.
 
 ## Where a menu opens
 
-`placePopover` takes a spot, not an anchor. `anchorSpot(element)` is the button case, `pointerSpot(event, row)` the right-click one — a context menu that ignores where the mouse was is the one thing every desktop menu agrees on, and on a narrow sidebar the `⋯` button's box was always the same wrong answer.
+`placePopover` takes a spot, not an anchor. `anchorSpot(element)` is the button case, `pointerSpot(event, row)` the right-click one - a context menu that ignores where the mouse was is the one thing every desktop menu agrees on, and on a narrow sidebar the `⋯` button's box was always the same wrong answer.
 
 Two things fall out of moving it:
 
@@ -719,7 +717,7 @@ Set `CHAT_TAGS_SPIKE_OUT` to a file path and the extension walks both ladders he
 CHAT_TAGS_SPIKE_OUT=/tmp/spike.json code --extensionDevelopmentPath="D:\Code\vscode-chat-tags" --new-window
 ```
 
-Give it the absolute path. With VS Code already running, the CLI hands your arguments to that instance and a relative `--extensionDevelopmentPath=.` resolves against its working directory rather than yours — the report then comes from whichever copy of the extension is installed, which reads as a clean run and tells you nothing about your build. The give-away is a report missing keys your source writes. A forwarded launch can drop `--folder-uri` too, so check `workspaceSource` in the report before believing a run covered workspace sessions.
+Give it the absolute path. With VS Code already running, the CLI hands your arguments to that instance and a relative `--extensionDevelopmentPath=.` resolves against its working directory rather than yours - the report then comes from whichever copy of the extension is installed, which reads as a clean run and tells you nothing about your build. The give-away is a report missing keys your source writes. A forwarded launch can drop `--folder-uri` too, so check `workspaceSource` in the report before believing a run covered workspace sessions.
 
 Every rung is judged on whether an editor tab actually appeared. A command that doesn't throw hasn't necessarily done anything, and this is the whole reason the spike exists.
 
@@ -727,7 +725,7 @@ The new-chat ladder needs a second measure, because only its first rung lands a 
 
 | Verdict | Meaning |
 |---|---|
-| `opened` | A tab appeared — the evidence the open rungs are held to. |
+| `opened` | A tab appeared - the evidence the open rungs are held to. |
 | `reachable` | The ids exist and invoking them didn't throw. All a panel-only rung can show from out here. |
 | `no-op` | Resolved and left nothing behind. The silent break this file exists for. |
 | `threw` | Registered, and rejected the call. |
@@ -737,7 +735,7 @@ The verdict is read off the top rung alone. `newSession` stops at the first comm
 
 ## Still open
 
-Activity decay works, but `chatTags.activeSeconds` and `chatTags.recentMinutes` were picked by eye rather than by watching real usage. If a row reads as "active" when it plainly isn't, that's the knob. `recentMinutes` now does a second job as the cutoff between a turn in flight and one a dead window left open, and that side of it has three orders of magnitude of headroom on this machine — so if the two uses ever want different numbers, this is the one to split.
+Activity decay works, but `chatTags.activeSeconds` and `chatTags.recentMinutes` were picked by eye rather than by watching real usage. If a row reads as "active" when it plainly isn't, that's the knob. `recentMinutes` now does a second job as the cutoff between a turn in flight and one a dead window left open, and that side of it has three orders of magnitude of headroom on this machine - so if the two uses ever want different numbers, this is the one to split.
 
 The rename route has been read out of the 1.135.0 bundle and not yet watched in a live window. The argument shape, the prefill and the branch it takes are all verified against the shipped code; that the box appears where it should and the tab relabels behind it is still an inference.
 
@@ -747,5 +745,5 @@ The rename route has been read out of the 1.135.0 bundle and not yet watched in 
 - Lowercase comments, one line each, no docstring blocks.
 - Section headers use the em-dash ruler: `// ── section name ─────────────────`
 - Name the specific constraint: `// the iconic puts data-track-affiliation on the card div itself`, not `// check the element type`.
-- Verify, don't assert. Anything non-obvious gets checked against the shipped `vscode.d.ts`, the minified workbench bundle, or a live run — and the README or this file records what was found, so nobody re-derives it in six months.
+- Verify, don't assert. Anything non-obvious gets checked against the shipped `vscode.d.ts`, the minified workbench bundle, or a live run - and the README or this file records what was found, so nobody re-derives it in six months.
 - When something has only been checked in the harness and not in VS Code, say so out loud rather than letting a green harness pass for a green product.
