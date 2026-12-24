@@ -3,6 +3,7 @@
 
 import * as fs from 'fs';
 import { readFirstLine } from './sessions';
+import { redact } from './subtitleText';
 
 // the parts of a session worth feeding a model: the last request/response pair, which
 // says where the session is now, and the opening messages, which say what it set out to do
@@ -221,8 +222,11 @@ async function readSpan(handle: fs.promises.FileHandle, span: Span): Promise<any
 	}
 }
 
+// secrets are masked here as well as on the finished prompt. stripping markdown eats the
+// underscore in a token's prefix, and cutting text to length can drop the name or the
+// header that marks what is left as a secret
 function plain(markdown: string): string {
-	return markdown
+	return redact(markdown)
 		.replace(/```[\s\S]*?```/g, ' ')
 		// keep the link text, drop the command: uri behind it
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -233,7 +237,7 @@ function plain(markdown: string): string {
 
 // keeps both ends — a pasted terminal dump buries the actual ask in the middle
 function clamp(value: string, limit: number): string {
-	const text = value.replace(/\s+/g, ' ').trim();
+	const text = redact(value).replace(/\s+/g, ' ').trim();
 	if (text.length <= limit) {
 		return text;
 	}
@@ -243,7 +247,7 @@ function clamp(value: string, limit: number): string {
 
 // the latest thing said is the current state, so this drops the front
 function clampTail(value: string, limit: number): string {
-	const text = value.replace(/\s+/g, ' ').trim();
+	const text = redact(value).replace(/\s+/g, ' ').trim();
 	return text.length <= limit ? text : `… ${text.slice(text.length - limit)}`;
 }
 

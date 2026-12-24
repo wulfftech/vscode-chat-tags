@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 WulffTech
 
-import { LastExchange } from './sessionContent';
+import type { LastExchange } from './sessionContent';
 
 // what a generation run is for. 'status' reads the end of the session, the other two
 // read the opening messages — a task summary and a title are both about the original aim
@@ -26,14 +26,22 @@ export const MAX_TITLE_CHARS = 60;
 // the shapes that are unambiguously credentials get masked on the way into a prompt.
 // deliberately small — this is not a scanner, it is a stop on the obvious cases
 const SECRETS: ReadonlyArray<RegExp> = [
-	// an assignment whose name says what it holds, quoted or bare, as tool activity logs it
-	/\b[A-Za-z_][A-Za-z0-9_]*(?:SESSION|TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|KEY|CREDENTIAL)\s*=\s*['"]?[^\s'";|&]+['"]?/gi,
-	// said out loud, which is how a password usually reaches a chat in the first place
-	/\b(?:password|passwd|passphrase|pw)\s*(?:is|are|=|:)\s*\S+/gi,
+	// a private key, header to footer. with the footer lost, the rest of that line and any
+	// lines of key body under it
+	/-----BEGIN[^-\n]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END[^-\n]*PRIVATE KEY(?: BLOCK)?-----|[^\n]*(?:\n[A-Za-z0-9+/=]+(?![^\n]))*)/g,
+	// and with the header lost, whatever key body runs up to the footer. this and the named
+	// values below only start at the head of a run, or a long paste costs seconds
+	/(?<![A-Za-z0-9+/=…\\\s])[A-Za-z0-9+/=…\\\s]*-----END[^-\n]*PRIVATE KEY(?: BLOCK)?-----/g,
 	// vendor-prefixed keys identify themselves, so they need no surrounding context
 	/\b(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abprs]-|AKIA)[A-Za-z0-9_-]{8,}/g,
-	/\bBearer\s+[A-Za-z0-9._-]{16,}/gi,
-	/-----BEGIN[^-]*PRIVATE KEY-----/g
+	// before the named values, or 'token: Bearer x' loses the word Bearer and keeps x
+	/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi,
+	// a name that says what it holds, then = or : as shell, yaml, headers and json write
+	// it, possibly in markdown. a quoted value goes whole, and one whose closing quote is
+	// missing goes to the end of the line
+	/(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:SESSION|TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|KEY|CREDENTIALS?)(?:\\?["']|[*`]+)?\s*[:=](?![:=>])[\s*_`]*(?:\\"[^\n]*?\\"|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|["'][^"'\n]*(?![^\n])|[^\s'";|&]+["']?)/gi,
+	// said out loud, which is how a password usually reaches a chat in the first place
+	/\b(?:password|passwd|passphrase|pw)\s*(?:is|are|=|:)[\s*_`]*\S+/gi
 ];
 
 // applied to the finished prompt rather than field by field, so a new field can't be

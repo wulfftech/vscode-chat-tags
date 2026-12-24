@@ -248,7 +248,7 @@ The walk-back used to fall back to the newest record when nothing substantive tu
 
 Session files carry things that were never meant to travel. One session held a live Vaultwarden token in its tool activity and a password as its last request, and both would have gone to the model provider verbatim.
 
-`redact()` in `subtitleText.ts` masks the shapes that are unambiguously credentials. It runs on the **assembled prompt**, not field by field, so a field added later cannot quietly bypass it. It is deliberately small — a stop on the obvious cases, not a scanner — and `npm run probe:exchange -- --prompt` is what proves it against real sessions rather than invented ones.
+`redact()` in `subtitleText.ts` masks the shapes that are unambiguously credentials. It runs on the **assembled prompt**, so a field added later cannot quietly bypass it, and also inside `plain()` and `clamp()` in `sessionContent.ts`, because stripping markdown and cutting to length can each take a secret out of the shape that gets it masked. It is deliberately small — a stop on the obvious cases, not a scanner — `npm test` holds the cases, and `npm run probe:exchange -- --prompt` checks it against real sessions.
 
 Assistant prose is the part with no `kind` discriminator at all — a bare serialised `MarkdownString` sitting among `toolInvocationSerialized` and `thinking` parts. A turn that ends on tool calls has no prose of its own, which is why 12 of 23 is the real number and not a bug. When an index has none the reader falls back to the previous one; the last sentence the assistant wrote still describes where the session is.
 
