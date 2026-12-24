@@ -95,6 +95,8 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 	private refreshTimer?: NodeJS.Timeout;
 	private refreshing = false;
 	private refreshQueued = false;
+	// parse errors already logged. the parse is cached but the scan reports it every time
+	private reportedErrors = new Set<string>();
 	// vs code's archive is read once per window, on the first pass that knows the list
 	private seededArchive = false;
 
@@ -174,13 +176,24 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 			}
 		} finally {
 			this.refreshing = false;
-			this.refreshQueued = false;
+			// and what landed during that one waits out the debounce like any other change,
+			// so a chat that never stops appending cannot turn this into a busy loop
+			if (this.refreshQueued) {
+				this.refreshQueued = false;
+				this.scheduleRefresh();
+			}
 		}
 	}
 
 	private async scan(): Promise<void> {
 		const perDirectory = await Promise.all(this.directories.map(dir => listSessions(dir, {
-			onParseError: ({ filePath, parseError }) => this.log.appendLine(`[session] ${filePath}: ${parseError}`)
+			onParseError: ({ filePath, fileSize, parseError }) => {
+				const seen = `${filePath}|${fileSize}`;
+				if (!this.reportedErrors.has(seen)) {
+					this.reportedErrors.add(seen);
+					this.log.appendLine(`[session] ${filePath}: ${parseError}`);
+				}
+			}
 		})));
 		this.sessions = perDirectory.flat().sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 		await this.seedArchiveOnce();

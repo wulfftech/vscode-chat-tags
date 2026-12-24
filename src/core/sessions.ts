@@ -337,7 +337,7 @@ export interface ListOptions {
 	// a session that came back with parseError set, whether or not it ended up empty —
 	// the only route this ever had to the log, since a swallowed exception here used to
 	// mean a file just quietly never appeared
-	onParseError?: (info: { filePath: string; parseError: string }) => void;
+	onParseError?: (info: { filePath: string; fileSize: number; parseError: string }) => void;
 }
 
 // every *.jsonl session in a directory, newest activity first
@@ -376,7 +376,11 @@ export async function listSessions(directory: string, options: ListOptions = {})
 	if (options.onParseError) {
 		for (const session of sessions) {
 			if (session?.parseError) {
-				options.onParseError({ filePath: session.filePath, parseError: session.parseError });
+				options.onParseError({
+					filePath: session.filePath,
+					fileSize: session.fileSize,
+					parseError: session.parseError
+				});
 			}
 		}
 	}
