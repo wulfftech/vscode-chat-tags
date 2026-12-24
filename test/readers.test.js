@@ -9,7 +9,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const s = require('./sessionFixtures');
 
@@ -17,7 +16,6 @@ const { readSession, listSessions } = require('../out/core/sessions');
 const { scanSessionDeltas } = require('../out/core/deltaScan');
 const { readLastExchange, readOpeningMessages } = require('../out/core/sessionContent');
 const { scanTail } = require('../out/core/sessionLive');
-const { readArchivedSessionIds } = require('../out/core/archiveSeed');
 const { localSessionUriString, parseLocalSessionUri } = require('../out/core/sessionUri');
 const { normalisePermissionLevel } = require('../out/core/permissions');
 
@@ -245,18 +243,6 @@ test('a chat that only quotes the command id is not auto-approving', async t => 
 	const quoted = `the link is (command:${s.DISABLE}?x), trusted by "enabledCommands":["${s.DISABLE}"]`;
 	const file = s.write(t, [s.header({}), s.respond(0, [{ value: quoted }, s.terminalCall(false)])]);
 	assert.strictEqual((await scanTail(file, 0)).approving, false);
-});
-
-// ── vs code's own archive ────────────────────────────────────────────────────
-
-test('the archive is read out of the state database bytes, newest copy first', async t => {
-	const entry = (id, archived, read) => ({ resource: localSessionUriString(id), archived, read });
-	const stale = JSON.stringify([entry('a', false, 10)]);
-	const live = JSON.stringify([entry('a', true, 20), entry('b', false, 20)]);
-	const db = path.join(s.directory(t), 'state.vscdb');
-	fs.writeFileSync(db, `\0agentSessions.state.cache${live}\0\0agentSessions.state.cache${stale}\0`);
-	assert.deepStrictEqual(await readArchivedSessionIds(db), ['a']);
-	assert.deepStrictEqual(await readArchivedSessionIds(path.join(os.tmpdir(), 'no-such.vscdb')), []);
 });
 
 test('session addresses round-trip and permission spellings are folded', () => {

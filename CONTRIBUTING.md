@@ -110,7 +110,7 @@ The earlier note in this file had these the wrong way round — it said we could
 
 There is no archive in the extension API at all: `vscode.d.ts` at 1.134.0 mentions chat 216 times and archive zero times. Inside the workbench, `setArchived` hands provider-backed sessions to `chatSessionsService.setChatSessionItemArchived`, which throws unless a registered item controller supplies the method. A plain local chat has no controller, so it falls through to a workspace-scoped cache that no extension can reach. Writing is the closed direction.
 
-Reading is the open one, by the same byte scan this file already describes for `warningAccepted`. That reverses the standing refusal to touch `state.vscdb`, and the trade is worth naming: the alternative was a pane that silently disagrees with the chat view about what you put away.
+Reading is the open one. That reverses the standing refusal to touch `state.vscdb`, and the trade is worth naming: the alternative was a pane that silently disagrees with the chat view about what you put away.
 
 ### Seeding
 
@@ -122,9 +122,11 @@ Reading is the open one, by the same byte scan this file already describes for `
 
 **Only sessions in the list are taken.** The ids are intersected with what the scan actually found on disk, so a misread page cannot archive a row that was never ours.
 
-**The newest copy wins.** A table leaf stores the key immediately before its value, so one scan finds both — but the same key also sits in the primary-key index with nothing behind it, and a freed page can still hold a superseded copy. Requiring a `[` straight after the key rules out the index. For the rest, every entry carries the epoch it was last read at, and the copy holding the newest one is the live page. On this machine one file holds two copies and the freed one is 76 seconds behind, a strict subset of the other.
+**The live row is the one read.** `sqliteRead.ts` reads the database the way SQLite lays it out: committed frames of the write-ahead log over the pages, then `ItemTable`'s b-tree, then the overflow chain of the one row wanted. A scan for the key in the raw bytes, which this replaces, could not follow a list longer than a page and could take a superseded copy left in a freed page, archiving chats that had since been restored. It works on bytes already read, so it takes no lock and cannot write to a database VS Code has open, and it needs no native module.
 
-`npm run probe:archive` reports both sides and asserts the last of those. It carries a synthetic two-copy buffer as well, because the real files here have been single-copy for whole releases at a time and an assertion that never runs is not one.
+**A failed read says why.** An absent list is zero archived. A database that is missing, too big, mid-write or not readable logs the reason instead, after retrying the ones a write in flight can explain.
+
+`npm test` builds its databases with SQLite itself. `npm run probe:archive` reports what the seed would take from your own.
 
 Two limits, both accepted:
 

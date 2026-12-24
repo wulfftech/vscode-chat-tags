@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 WulffTech
 
-// reports what the archive seed would take from vs code's own store, and asserts the
-// stale-page rule that decides it. read-only — it touches neither the memento nor a db
+// asserts the rules the archive seed follows, and reports what it would take from vs
+// code's own store. read-only — it touches neither the memento nor a db
 
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const {
-	findStateArrays, newestArray, readArchivedSessionIds, readStateCopies, stateDbBeside
-} = require('../out/core/archiveSeed.js');
+const { readArchivedSessionIds, stateDbBeside } = require('../out/core/archiveSeed.js');
 
 const user = process.env.CHAT_TAGS_USER_DIR
 	?? path.join(process.env.APPDATA ?? '', 'Code', 'User');
@@ -19,63 +17,13 @@ const root = path.join(user, 'workspaceStorage');
 
 let failures = 0;
 
-function maxRead(entries) {
-	let read = 0;
-	for (const entry of entries ?? []) {
-		if (typeof entry.read === 'number' && entry.read > read) {
-			read = entry.read;
-		}
-	}
-	return read;
-}
-
-// ── stale pages ──────────────────────────────────────────────────────────────
-
-// a freed page can still hold a superseded copy of the array, so a file is only
-// unambiguous when it holds one. where it holds more the newest has to win, or the seed
-// can archive a chat the user restored. checked against every database, not only the
-// ones with sessions beside them — the multi-copy files are usually the other kind
-console.log('── copies per database ──');
-let multiCopy = 0;
-for (const hash of fs.readdirSync(root)) {
-	const database = path.join(root, hash, 'state.vscdb');
-	if (!fs.existsSync(database)) {
-		continue;
-	}
-	const copies = await readStateCopies(database);
-	if (copies.length < 2) {
-		continue;
-	}
-	multiCopy++;
-	const chosenRead = maxRead(newestArray(copies));
-	const reads = copies.map(maxRead);
-	const stale = reads.filter(read => read > chosenRead).length;
-	console.log(`${hash}: ${copies.length} copies, reads ${reads.join(', ')} → chose ${chosenRead}`);
-	if (stale) {
-		console.log('  !! resolved to a copy older than one in the same file');
+function check(label, actual, expected) {
+	if (actual === expected) {
+		console.log(`  ok   ${label}`);
+	} else {
+		console.log(`  !!   ${label}: got ${actual}, wanted ${expected}`);
 		failures++;
 	}
-}
-console.log(`files holding more than one copy: ${multiCopy}`);
-
-// the on-disk set is whatever this machine happens to hold, and it has been one-copy
-// for whole releases at a time. this pins the rule down regardless
-const synthetic = Buffer.from(
-	'agentSessions.state.cache[{"resource":"vscode-chat-session://local/YQ","archived":true,"read":100}]'
-	+ 'agentSessions.state.cache[{"resource":"vscode-chat-session://local/Yg","archived":true,"read":900}]'
-	+ 'agentSessions.state.cache',
-	'utf8'
-);
-const syntheticCopies = findStateArrays(synthetic);
-const syntheticChosen = newestArray(syntheticCopies);
-if (syntheticCopies.length !== 2) {
-	console.log(`  !! synthetic: expected 2 copies, got ${syntheticCopies.length}`);
-	failures++;
-} else if (maxRead(syntheticChosen) !== 900) {
-	console.log(`  !! synthetic: chose the copy read at ${maxRead(syntheticChosen)}, wanted 900`);
-	failures++;
-} else {
-	console.log('synthetic two-copy file: newest won, trailing keyless hit ignored');
 }
 
 // ── seeding rules ────────────────────────────────────────────────────────────
@@ -101,16 +49,6 @@ function fakeMemento() {
 	};
 }
 
-function check(label, actual, expected) {
-	if (actual === expected) {
-		console.log(`  ok   ${label}`);
-	} else {
-		console.log(`  !!   ${label}: got ${actual}, wanted ${expected}`);
-		failures++;
-	}
-}
-
-console.log('');
 console.log('── seeding rules ──');
 {
 	const tags = new TagStore(fakeMemento());
@@ -217,7 +155,13 @@ for (const hash of fs.readdirSync(root)) {
 	workspaces++;
 
 	const database = stateDbBeside(sessions);
-	const archived = await readArchivedSessionIds(database);
+	let archived;
+	try {
+		archived = await readArchivedSessionIds(database);
+	} catch (error) {
+		console.log(`${hash}: ${error.message}`);
+		continue;
+	}
 	archivedTotal += archived.length;
 	if (!archived.length) {
 		continue;
