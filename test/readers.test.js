@@ -241,6 +241,12 @@ test('a session-approved command shows as auto-approving, a plain one does not',
 	assert.strictEqual((await scanTail(plain, 0)).approving, false);
 });
 
+test('a chat that only quotes the command id is not auto-approving', async t => {
+	const quoted = `the link is (command:${s.DISABLE}?x), trusted by "enabledCommands":["${s.DISABLE}"]`;
+	const file = s.write(t, [s.header({}), s.respond(0, [{ value: quoted }, s.terminalCall(false)])]);
+	assert.strictEqual((await scanTail(file, 0)).approving, false);
+});
+
 // ── vs code's own archive ────────────────────────────────────────────────────
 
 test('the archive is read out of the state database bytes, newest copy first', async t => {

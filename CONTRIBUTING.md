@@ -544,7 +544,7 @@ if (configurationService.getValue("chat.tools.terminal.enableAutoApprove") === t
 
 `sessionLive.ts` reads it out of the file instead of the unreachable Map. Three things make that work:
 
-**The marker is a command id, not a sentence.** `workbench.action.terminal.chat.disableSessionAutoApproval` is baked into the `autoApproveInfo` of every command that button auto-approves. The English text beside it is an nls entry and changes with the display language; the id does not. It appears in exactly the 8 sessions here that used the button and none of the other 54.
+**The marker is a command id, not a sentence.** `workbench.action.terminal.chat.disableSessionAutoApproval` is baked into the `autoApproveInfo` of every command that button auto-approves. The English text beside it is an nls entry and changes with the display language; the id does not. The scan matches it only as `"enabledCommands":["<id>"]`, the list of commands the disable link is trusted to run: the bare id also matches a chat that quotes it, and a string inside JSON cannot carry those bare quotes. On the 122 session files here the list appears 2272 times and the link form 2492, the difference all in one chat that discusses the flag.
 
 **Liveness comes from the activation baseline.** The workbench's map is per-window and the extension host restarts with the window, so anything written before this process started belongs to a window that is gone. The tracker records each file's size on the first pass without reading it, and only bytes appended after that can set the flag.
 

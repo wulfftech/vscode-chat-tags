@@ -14,10 +14,13 @@ import * as fs from 'fs';
 // disk is the disable link the confirmation bakes into every command that button
 // auto-approves, and the command id survives translation where the sentence around it
 // does not — the English strings are nls entries and change with the display language
-const APPROVAL_MARKER = 'workbench.action.terminal.chat.disableSessionAutoApproval';
+//
+// the id alone is not enough: a chat that merely quotes it would match. the list of
+// commands the link is trusted to run carries bare quotes, which no quoted text can
+const APPROVAL_MARKER = '"enabledCommands":["workbench.action.terminal.chat.disableSessionAutoApproval"]';
 
 // the marker lives in autoApproveInfo, which is written *before* the toolId of the same
-// invocation — measured as MMTMMT… across the real sessions here, two markers apiece. so
+// invocation — measured on the real sessions here. so
 // a toolId closes a window and is judged on whether a marker turned up since the last one
 const TERMINAL_TOOL = '"toolId":"run_in_terminal"';
 
