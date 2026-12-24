@@ -114,10 +114,9 @@ export async function focusDedicatedColumn(ratio: number): Promise<void> {
 	const horizontal = (layout?.orientation ?? 0) === 0;
 	const rootGroups = layout?.groups?.length ?? 0;
 	// only rearrange when there isn't already a right-hand column — otherwise every
-	// click would stomp on a layout the user set up themselves
-	const nested = layout?.groups?.some(group => Array.isArray(group.groups) && group.groups.length > 0) ?? false;
-
-	if (!horizontal || rootGroups < 2 || nested) {
+	// click would stomp on a layout the user set up themselves. with two or more root
+	// columns the last one is it, however the others are split
+	if (!horizontal || rootGroups < 2) {
 		await vscode.commands.executeCommand('vscode.setEditorLayout', {
 			orientation: 0,
 			groups: [{ size: 1 - ratio }, { size: ratio }]

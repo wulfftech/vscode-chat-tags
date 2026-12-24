@@ -99,26 +99,38 @@ const NEW_LOCAL_CHAT = 'workbench.action.chat.newLocalChat';
 const OPEN_IN_EDITOR = 'workbench.action.chat.openInEditor';
 const NEW_CHAT = 'workbench.action.chat.newChat';
 
-function delay(ms: number): Promise<void> {
-	return new Promise(resolve => setTimeout(resolve, ms));
-}
+// long enough for a slow open: giving up early starts a second chat
+const NEW_TAB_TIMEOUT_MS = 4000;
 
-function tabCount(): number {
-	return vscode.window.tabGroups.all.reduce((total, group) => total + group.tabs.length, 0);
-}
-
-// opening an editor is async even once the command resolves — see spike.ts, which waits a
-// flat 1200ms before judging a rung. this polls instead, so the common case doesn't pay
-// that latency on every single new chat
-async function waitForNewTab(before: number, timeoutMs: number): Promise<boolean> {
-	const start = Date.now();
-	while (Date.now() - start < timeoutMs) {
-		if (tabCount() > before) {
-			return true;
+// opening an editor is async even once the command resolves, so this listens for the tab
+// rather than counting them afterwards — a chat that takes over a preview tab leaves the
+// count where it was. listening starts before the command runs, or the event is missed
+function watchForChatTab(): { opened(timeoutMs: number): Promise<boolean>; dispose(): void } {
+	let seen = false;
+	let found: (() => void) | undefined;
+	const subscription = vscode.window.tabGroups.onDidChangeTabs(event => {
+		// a tab that opened, or a chat tab already there that was brought forward
+		if (event.opened.length || event.changed.some(tab => tab.input === undefined && tab.isActive)) {
+			seen = true;
+			found?.();
 		}
-		await delay(50);
-	}
-	return false;
+	});
+
+	return {
+		async opened(timeoutMs) {
+			if (!seen) {
+				await new Promise<void>(resolve => {
+					const timer = setTimeout(resolve, timeoutMs);
+					found = () => {
+						clearTimeout(timer);
+						resolve();
+					};
+				});
+			}
+			return seen;
+		},
+		dispose: () => subscription.dispose()
+	};
 }
 
 export type NewSessionRung = 'local-in-editor' | 'new-chat';
@@ -144,16 +156,20 @@ export const NEW_SESSION_LADDER: NewSessionRungSpec[] = [
 		commands: [NEW_LOCAL_CHAT, OPEN_IN_EDITOR],
 		landsTab: true,
 		run: async () => {
-			const before = tabCount();
-			await vscode.commands.executeCommand(NEW_LOCAL_CHAT);
+			const tabs = watchForChatTab();
 			// confirmed working on 1.134.0, this rung's whole reason to exist: newLocalChat
 			// opened the session into the chat *view*, leaving nothing in the editor area for
 			// openInEditor to move across. on 1.135.0 newLocalChat already lands a tab itself —
 			// openInEditor still resolves without throwing, but with nothing left to move it
-			// starts a second, unrelated chat instead. a tab count that already grew is that
+			// starts a second, unrelated chat instead. a tab that arrived by itself is that
 			// case, and the move below must be skipped rather than run on top of it
-			if (await waitForNewTab(before, 1500)) {
-				return;
+			try {
+				await vscode.commands.executeCommand(NEW_LOCAL_CHAT);
+				if (await tabs.opened(NEW_TAB_TIMEOUT_MS)) {
+					return;
+				}
+			} finally {
+				tabs.dispose();
 			}
 			// the session exists the moment that resolves. a move that fails leaves a real
 			// chat in the view, so falling through to the next rung would only make a second one
