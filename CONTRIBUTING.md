@@ -8,6 +8,14 @@ Everything here is the stuff a user doesn't need and a contributor can't work wi
 npm install && npm run compile
 ```
 
+Test it:
+
+```bash
+npm test
+```
+
+The tests build their own fixtures and fake the model, so they read none of your chats and bill nothing. GitHub Actions runs them, and the four probes that need no real data, on every push.
+
 Run the extension:
 
 ```bash

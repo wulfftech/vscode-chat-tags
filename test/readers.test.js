@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 WulffTech
+
+// the readers of vs code's own files, against made-up fixtures in the shapes it writes.
+// the formats are undocumented, so these are what says a change upstream broke something
+
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const s = require('./sessionFixtures');
+
+const { readSession, listSessions } = require('../out/core/sessions');
+const { scanSessionDeltas } = require('../out/core/deltaScan');
+const { readLastExchange, readOpeningMessages } = require('../out/core/sessionContent');
+const { scanTail } = require('../out/core/sessionLive');
+const { readArchivedSessionIds } = require('../out/core/archiveSeed');
+const { localSessionUriString, parseLocalSessionUri } = require('../out/core/sessionUri');
+const { normalisePermissionLevel } = require('../out/core/permissions');
+
+// ── the session list ─────────────────────────────────────────────────────────
+
+test('a patched title wins over the header, and the header over the first request', async t => {
+	const header = { customTitle: 'From the header', requests: [s.turn('first thing asked')] };
+	const patched = await readSession(s.write(t, [s.header(header), s.set(['customTitle'], 'Renamed')]));
+	assert.deepStrictEqual([patched.title, patched.titleSource], ['Renamed', 'deltaTitle']);
+
+	const titled = await readSession(s.write(t, [s.header(header)]));
+	assert.deepStrictEqual([titled.title, titled.titleSource], ['From the header', 'headerTitle']);
+
+	const asked = await readSession(s.write(t, [s.header({ requests: header.requests })]));
+	assert.deepStrictEqual([asked.title, asked.titleSource], ['first thing asked', 'firstRequest']);
+});
+
+test('a chat opened and never used is empty, a typed draft names one', async t => {
+	const unused = await readSession(s.write(t, [s.header({})]));
+	assert.deepStrictEqual([unused.isEmpty, unused.titleSource], [true, 'fallback']);
+
+	const draft = await readSession(s.write(t, [s.header({}), s.set(['inputState', 'inputText'], 'half typed')]));
+	assert.deepStrictEqual([draft.title, draft.isEmpty], ['half typed', false]);
+});
+
+test('permission level, model, prompt size and request count follow the patch log', async t => {
+	const file = s.write(t, [
+		s.header({ inputState: s.inputState('default', 'First Model', 1000) }),
+		s.append('one'),
+		s.set(['inputState', 'permissionLevel'], 'autopilot'),
+		s.set(['inputState', 'selectedModel'], s.model('Second Model', 2000)),
+		s.set(['requests', 0, 'promptTokens'], 150),
+		s.append('two')
+	]);
+	const info = await readSession(file);
+	assert.strictEqual(info.permissionLevel, 'autopilot');
+	assert.deepStrictEqual(info.model, { name: 'Second Model', maxInputTokens: 2000 });
+	assert.strictEqual(info.promptTokens, 150);
+	assert.strictEqual(info.requestCount, 2);
+});
+
+test('a forked session with a header over the strict parse cap keeps its title and count', async t => {
+	const requests = Array.from({ length: 6 }, (_, i) => s.turn(`ask ${i}`, 'y'.repeat(120_000)));
+	const info = await readSession(s.write(t, [s.header({ customTitle: 'Forked', requests })]));
+	assert.deepStrictEqual([info.title, info.requestCount, info.isEmpty], ['Forked', 6, false]);
+});
+
+test('a list is newest first, without unused chats, and a missing folder is empty', async t => {
+	const dir = s.directory(t);
+	const older = path.join(dir, 'older.jsonl');
+	const newer = path.join(dir, 'newer.jsonl');
+	s.writeAt(older, [s.header({ customTitle: 'older' })]);
+	s.writeAt(newer, [s.header({ customTitle: 'newer' })]);
+	s.writeAt(path.join(dir, 'unused.jsonl'), [s.header({})]);
+	fs.utimesSync(older, new Date(1000), new Date(1000));
+	assert.deepStrictEqual((await listSessions(dir)).map(x => x.title), ['newer', 'older']);
+	assert.deepStrictEqual(await listSessions(path.join(dir, 'nowhere')), []);
+});
+
+test('a title cut mid-character by the line prefix cap still reads', async t => {
+	const file = s.write(t, [s.header({}), s.set(['customTitle'], 'é'.repeat(3000))]);
+	const { customTitle } = await scanSessionDeltas(file);
+	assert.match(customTitle, /^é+$/);
+});
+
+// ── what gets summarised ─────────────────────────────────────────────────────
+
+test('the last exchange skips an acknowledgement and reads the newest response', async t => {
+	const file = s.write(t, [
+		s.header({}),
+		s.append('add a csv export'),
+		s.respond(0, [{ value: 'which columns?' }]),
+		s.append('ok'),
+		s.respond(1, [
+			{ kind: 'toolInvocationSerialized', pastTenseMessage: { value: 'Read export.ts' } },
+			{ kind: 'confirmation', title: 'Run tests?', message: { value: 'npm test' } },
+			{ value: 'exporting all of them now' }
+		])
+	]);
+	const exchange = await readLastExchange(file);
+	assert.strictEqual(exchange.userText, 'add a csv export');
+	assert.strictEqual(exchange.assistantText, 'exporting all of them now');
+	assert.deepStrictEqual(exchange.activity, ['Read export.ts']);
+	assert.strictEqual(exchange.pendingConfirmation, 'Run tests? — npm test');
+});
+
+test('opening messages come from the header and then the appends', async t => {
+	const file = s.write(t, [
+		s.header({ requests: [s.turn('port the parser to rust')] }),
+		s.append('thanks'),
+		s.append('now add tests')
+	]);
+	const { messages } = await readOpeningMessages(file, 3);
+	assert.deepStrictEqual(messages, ['port the parser to rust', 'now add tests']);
+});
+
+// ── live state ───────────────────────────────────────────────────────────────
+
+test('a turn is working, then waiting, then over', async t => {
+	const file = s.write(t, [s.header({}), s.append('go on then')]);
+	const working = await scanTail(file, 0);
+	assert.strictEqual(working.open, 'working');
+
+	fs.appendFileSync(file, s.set(['requests', 0, 'modelState'], { value: 4 }) + '\n');
+	const waiting = await scanTail(file, working.offset, working.open);
+	assert.strictEqual(waiting.open, 'waiting');
+
+	fs.appendFileSync(file, s.set(['requests', 0, 'result'], {}) + '\n');
+	const over = await scanTail(file, waiting.offset, waiting.open);
+	assert.strictEqual(over.open, undefined);
+	assert.strictEqual(over.offset, fs.statSync(file).size);
+});
+
+test('a session-approved command shows as auto-approving, a plain one does not', async t => {
+	const approved = s.write(t, [s.header({}), s.respond(0, [s.terminalCall(true)])]);
+	assert.strictEqual((await scanTail(approved, 0)).approving, true);
+
+	const plain = s.write(t, [s.header({}), s.respond(0, [s.terminalCall(false)])]);
+	assert.strictEqual((await scanTail(plain, 0)).approving, false);
+});
+
+// ── vs code's own archive ────────────────────────────────────────────────────
+
+test('the archive is read out of the state database bytes, newest copy first', async t => {
+	const entry = (id, archived, read) => ({ resource: localSessionUriString(id), archived, read });
+	const stale = JSON.stringify([entry('a', false, 10)]);
+	const live = JSON.stringify([entry('a', true, 20), entry('b', false, 20)]);
+	const db = path.join(s.directory(t), 'state.vscdb');
+	fs.writeFileSync(db, `\0agentSessions.state.cache${live}\0\0agentSessions.state.cache${stale}\0`);
+	assert.deepStrictEqual(await readArchivedSessionIds(db), ['a']);
+	assert.deepStrictEqual(await readArchivedSessionIds(path.join(os.tmpdir(), 'no-such.vscdb')), []);
+});
+
+test('session addresses round-trip and permission spellings are folded', () => {
+	assert.strictEqual(parseLocalSessionUri(localSessionUriString('abc-123')), 'abc-123');
+	assert.strictEqual(parseLocalSessionUri('vscode-chat-session://other/YWJj'), undefined);
+	assert.strictEqual(normalisePermissionLevel('allowAll'), 'autoApprove');
+	assert.strictEqual(normalisePermissionLevel('somethingNew'), 'somethingNew');
+});
