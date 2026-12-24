@@ -207,16 +207,26 @@
 		closePopovers();
 		const popover = el('div', 'popover');
 
+		// on a ticked row, category and archive speak for the ticked set, the way dragging
+		// one of them does
+		const ids = selected.has(session.sessionId) ? [...selected] : [session.sessionId];
+		const chosen = state.sessions.filter(other => ids.includes(other.sessionId));
+		const several = ids.length > 1;
+		const file = categoryId => send(several
+			? { type: 'setCategoryMany', sessionIds: ids, categoryId: categoryId }
+			: { type: 'setCategory', sessionId: session.sessionId, categoryId: categoryId });
+
 		for (const category of state.categories) {
 			const button = el('button');
 			const swatch = el('span', 'swatch');
 			swatch.style.setProperty('--swatch', category.colour);
 			button.appendChild(swatch);
-			button.appendChild(el('span', null, category.name + (category.id === session.categoryId ? '  ✓' : '')));
+			const holdsAll = chosen.every(other => other.categoryId === category.id);
+			button.appendChild(el('span', null, category.name + (holdsAll ? '  ✓' : '')));
 			button.addEventListener('click', event => {
 				event.stopPropagation();
 				closePopovers();
-				send({ type: 'setCategory', sessionId: session.sessionId, categoryId: category.id });
+				file(category.id);
 			});
 			popover.appendChild(button);
 		}
@@ -225,8 +235,7 @@
 			popover.appendChild(el('div', 'sep'));
 		}
 
-		addAction(popover, 'No category',
-			() => send({ type: 'setCategory', sessionId: session.sessionId, categoryId: null }));
+		addAction(popover, 'No category', () => file(null));
 		addAction(popover, 'Edit categories…', () => { openPanel = 'categories'; render(); }, 'plain');
 
 		popover.appendChild(el('div', 'sep'));
@@ -237,8 +246,19 @@
 		addAction(popover, 'Rename in VS Code…',
 			() => send({ type: 'renameInVsCode', sessionId: session.sessionId }), 'plain');
 
-		addAction(popover, session.archived ? 'Restore from archive' : 'Archive',
-			() => send({ type: 'setArchived', sessionId: session.sessionId, archived: !session.archived }), 'plain');
+		// the row that was clicked says which way, and the count is of those still to move
+		const archived = !session.archived;
+		const moving = chosen.filter(other => Boolean(other.archived) !== archived).map(other => other.sessionId);
+		const single = session.archived ? 'Restore from archive' : 'Archive';
+		addAction(popover, several ? (archived ? 'Archive ' : 'Restore ') + moving.length : single, () => {
+			if (!several) {
+				send({ type: 'setArchived', sessionId: session.sessionId, archived: archived });
+				return;
+			}
+			clearSelection();
+			render();
+			send({ type: 'setArchivedMany', sessionIds: moving, archived: archived });
+		}, 'plain');
 
 		// vs code runs its own confirmation, which is why this reads as a dialog opener
 		addAction(popover, 'Delete…',

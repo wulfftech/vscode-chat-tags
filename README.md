@@ -142,6 +142,8 @@ While anything is ticked, the toolbar is replaced by a bar saying how many, with
 
 A mixed selection gets both buttons, each counting only the chats it would actually move. Neither appears when it would move nothing. And dragging any ticked row carries the whole set into the group you drop it on, rather than leaving the rest behind.
 
+The `⋯` or right-click menu of a ticked row does the same: a category, **Archive** or **Restore** from there applies to the whole set. **Rename** and **Delete** still act on the one row.
+
 A plain click still opens a chat, and doing that abandons the selection — the same bargain every list on your desktop makes.
 
 ## Archiving and deleting

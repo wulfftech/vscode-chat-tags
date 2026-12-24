@@ -125,3 +125,26 @@ test('the armed button timing out leaves an open editor alone', () => {
 	assert.ok(input.isConnected);
 	assert.deepStrictEqual(page.sent, []);
 });
+
+test('the menu of a ticked row acts on every ticked row', () => {
+	const { page, row } = pane();
+	const tick = () => {
+		page.click(row('a'), { ctrlKey: true });
+		page.click(row('b'), { ctrlKey: true });
+	};
+	const choose = (id, label) => {
+		page.emit(row(id), 'contextmenu');
+		page.click(page.findText('.popover button', label));
+	};
+
+	tick();
+	choose('a', 'Work');
+	choose('c', 'Work');
+	choose('b', 'Archive 2');
+	assert.deepStrictEqual(page.sent, [
+		{ type: 'setCategoryMany', sessionIds: ['a', 'b'], categoryId: 'cat_1' },
+		{ type: 'setCategory', sessionId: 'c', categoryId: 'cat_1' },
+		{ type: 'setArchivedMany', sessionIds: ['a', 'b'], archived: true }
+	]);
+	assert.strictEqual(page.find('.row[data-selected="true"]'), null);
+});
