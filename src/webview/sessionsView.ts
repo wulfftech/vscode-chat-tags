@@ -454,9 +454,27 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 		const sessionId = await this.pickSession(mode === 'title'
 			? 'Regenerate the title of which session?'
 			: 'Generate a subtitle for which session?');
-		if (sessionId) {
+		if (sessionId && await this.mayReplace(sessionId, mode)) {
 			this.generate(sessionId, mode);
 		}
+	}
+
+	// the row buttons arm before replacing text you wrote. a palette entry is one pick
+	// away from doing it, so it asks
+	private async mayReplace(sessionId: string, mode: GenerationMode): Promise<boolean> {
+		const meta = this.tags.meta(sessionId);
+		const yours = mode === 'title'
+			? meta.titleSource === 'manual' && Boolean(meta.title)
+			: meta.subtitleSource === 'manual' && Boolean(meta.subtitle);
+		if (!yours) {
+			return true;
+		}
+		const answer = await vscode.window.showWarningMessage(
+			`Replace your own ${mode === 'title' ? 'title' : 'subtitle'}?`,
+			{ modal: true },
+			'Replace'
+		);
+		return answer === 'Replace';
 	}
 
 	// one entry for both directions — picking an archived session restores it

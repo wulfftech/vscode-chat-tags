@@ -167,6 +167,7 @@
 				},
 				"chatTags.autoSubtitle": {
 					"type": "boolean",
+					"scope": "application",
 					"default": false,
 					"description": "Generate a subtitle with a language model when a session goes quiet. Off by default — every generation is a billable request against your chat provider."
 				},
@@ -192,6 +193,7 @@
 				},
 				"chatTags.subtitleModel": {
 					"type": "string",
+					"scope": "application",
 					"default": "",
 					"description": "Model used for generation, by id. Empty picks the cheapest model the window has. Choose one in the Chat Tags pane rather than typing it here."
 				},

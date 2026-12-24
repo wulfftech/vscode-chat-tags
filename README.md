@@ -330,7 +330,7 @@ Titles and subtitles get edited through their pencils, or by double-clicking the
 | Show archived | `chatTags.showArchived` |
 | Show model and context | `chatTags.showModel` |
 
-Every one is a real VS Code setting, so the pane and the Settings UI are two windows onto one stored value rather than two stores having an argument about it. Edit either.
+Every one is a real VS Code setting, so the pane and the Settings UI are two windows onto one stored value rather than two stores having an argument about it. Edit either. Where a workspace sets one, the pane writes to the workspace. `chatTags.autoSubtitle` and `chatTags.subtitleModel` are user settings only, so a repository can never switch billable calls on.
 
 ## Install
 

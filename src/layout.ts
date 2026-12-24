@@ -27,10 +27,14 @@ export async function writeTarget(target: OpenTarget): Promise<void> {
 }
 
 // every in-pane control routes through here, so the pane and the Settings UI stay
-// two views of the same stored value rather than two competing stores
+// two views of the same stored value rather than two competing stores. a workspace value
+// hides the user one, so it is written where it is held or the control does nothing
 export async function writeSetting(key: string, value: unknown): Promise<void> {
-	await vscode.workspace.getConfiguration(CONFIG_SECTION)
-		.update(key, value, vscode.ConfigurationTarget.Global);
+	const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+	const target = config.inspect(key)?.workspaceValue !== undefined
+		? vscode.ConfigurationTarget.Workspace
+		: vscode.ConfigurationTarget.Global;
+	await config.update(key, value, target);
 }
 
 export interface ActivityThresholds {

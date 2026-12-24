@@ -57,7 +57,7 @@ const stub = {
 	CancellationTokenSource,
 	LanguageModelError,
 	LanguageModelChatMessage: { User: content => ({ content }) },
-	ConfigurationTarget: { Global: 1 },
+	ConfigurationTarget: { Global: 1, Workspace: 2 },
 	lm: {
 		selectChatModels: async (selector = {}) => state.models.filter(model =>
 			Object.entries(selector).every(([key, value]) => model[key] === value)),
