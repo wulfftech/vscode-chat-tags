@@ -211,7 +211,7 @@ The native Chat list and the editor tab both carry on showing the original. The 
 
 ### Making a rename stick everywhere
 
-**Rename in VS Code…**, on the row menu, opens the workbench's own rename box with the Chat Tags title already in it. One Enter and it goes through the same call the built-in **Rename** uses, which is what the editor tab, the native list and the session file all read from. The pane then notices its own copy has become redundant and drops it, dotted underline and all.
+**Rename in VS Code…**, on the row menu, opens the workbench's own rename box with the Chat Tags title already in it. One Enter and it goes through the same call the built-in **Rename** uses, which is what the editor tab, the native list and the session file all read from. Once the chat is saved under that title, the pane drops its own copy, dotted underline and all. Type something different into the box and the pane keeps showing yours.
 
 Two honest limits.
 

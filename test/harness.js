@@ -47,7 +47,9 @@ class LanguageModelError extends Error {
 
 const state = {
 	config: {},
-	models: []
+	models: [],
+	tabGroups: [],
+	execute: async () => undefined
 };
 
 const stub = {
@@ -61,7 +63,10 @@ const stub = {
 			Object.entries(selector).every(([key, value]) => model[key] === value)),
 		onDidChangeChatModels: () => ({ dispose() { } })
 	},
+	Uri: { parse: uri => uri },
+	commands: { executeCommand: (...args) => state.execute(...args) },
 	window: {
+		tabGroups: { get all() { return state.tabGroups; } },
 		showWarningMessage: async () => undefined,
 		showInformationMessage: async () => undefined
 	},

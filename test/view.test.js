@@ -57,3 +57,38 @@ test('a file that cannot be read is logged once, and again when it changes size'
 	await provider.refresh();
 	assert.strictEqual(logged(), 2);
 });
+
+const LONG = 'port the whole parser to rust and keep every error message word for word, please';
+const asked = () => [s.header({ sessionId: 'long', requests: [s.turn(`${LONG} and more\nsecond line`)] })];
+
+async function renaming(t, offeredAs) {
+	const dir = s.directory(t);
+	const file = path.join(dir, 'long.jsonl');
+	s.writeAt(file, asked());
+	const { provider, tags } = pane(t, [dir]);
+	const sent = [];
+	h.state.execute = async (command, argument) => { sent.push(argument); };
+	t.after(() => { h.state.execute = async () => undefined; });
+	await provider.refresh();
+	await tags.setTitle('long', offeredAs, 'manual');
+	await provider.handle({ type: 'renameInVsCode', sessionId: 'long' });
+	const landed = async title => {
+		fs.appendFileSync(file, s.set(['customTitle'], title) + '\n');
+		await provider.refresh();
+	};
+	return { tags, sent, landed };
+}
+
+test('the rename box opens with the whole title, not the one cut for the row', async t => {
+	const { sent } = await renaming(t, undefined);
+	assert.strictEqual(sent[0].label, `${LONG} and more`);
+});
+
+test('our title is dropped only once the one offered reaches the file', async t => {
+	const { tags, landed } = await renaming(t, 'Rust port');
+	// the box was cancelled and vs code named the chat by itself
+	await landed('Parser migration');
+	assert.strictEqual(tags.meta('long').title, 'Rust port');
+	await landed('Rust port');
+	assert.strictEqual(tags.meta('long').title, undefined);
+});

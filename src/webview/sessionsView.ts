@@ -89,7 +89,7 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 	private knownBeforeNewChat = new Set<string>();
 	private awaitingUntil = 0;
 	// a rename handed to VS Code, waiting for its customTitle to reach the session file
-	private pendingRename?: { sessionId: string; before: string; until: number };
+	private pendingRename?: { sessionId: string; offered: string; until: number };
 	// the watcher fires once per append, and an active chat appends constantly. these
 	// hold the storm to one scan at a time with at most one more queued behind it
 	private refreshTimer?: NodeJS.Timeout;
@@ -221,7 +221,9 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 			return;
 		}
 		const session = this.sessions.find(entry => entry.sessionId === pending.sessionId);
-		if (!session || session.title === pending.before) {
+		// only the title handed over counts. the box may have been cancelled, and a title
+		// vs code generates on its own afterwards is no reason to drop ours
+		if (!session || session.fullTitle !== pending.offered) {
 			return;
 		}
 		this.pendingRename = undefined;
@@ -426,8 +428,9 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 		if (!session) {
 			return;
 		}
+		const offered = (this.tags.meta(sessionId).title ?? session.fullTitle).split(/\r?\n/, 1)[0]!.trim();
 		try {
-			await renameSession(sessionId, this.tags.meta(sessionId).title ?? session.title);
+			await renameSession(sessionId, offered);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			this.log.appendLine(`[rename] ${sessionId} failed: ${message}`);
@@ -443,7 +446,7 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 
 		// the command resolves whether the box was confirmed or dismissed, so the session
 		// file is the only honest evidence — same as delete. adoptRename watches for it
-		this.pendingRename = { sessionId, before: session.title, until: Date.now() + RENAME_GRACE_MS };
+		this.pendingRename = { sessionId, offered, until: Date.now() + RENAME_GRACE_MS };
 		await this.refresh();
 	}
 
@@ -625,8 +628,10 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 		// where the tab actually is, which is exactly what drags a session back out of a
 		// pane the user put it in by hand
 		const session = this.sessions.find(entry => entry.sessionId === sessionId);
-		const label = session ? (this.tags.meta(sessionId).title ?? session.title) : undefined;
-		if (label && await focusOpenTab(label)) {
+		// two chats sharing a title cannot be told apart by their tabs
+		const unique = session
+			&& !this.sessions.some(other => other !== session && other.fullTitle === session.fullTitle);
+		if (unique && await focusOpenTab(session.fullTitle)) {
 			this.log.appendLine(`[open] ${sessionId} focused an existing tab`);
 			return;
 		}

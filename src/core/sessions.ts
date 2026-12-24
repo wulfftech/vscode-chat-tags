@@ -26,6 +26,8 @@ export type TitleSource =
 export interface ChatSessionInfo {
 	sessionId: string;
 	title: string;
+	// the same title before it is cut to the row, which is what vs code's own tab shows
+	fullTitle: string;
 	titleSource: TitleSource;
 	createdAt: number;
 	lastActivityAt: number;
@@ -286,28 +288,29 @@ export async function readSession(filePath: string): Promise<ChatSessionInfo> {
 
 	const requestCount = header.requestCount + deltas.appendedRequests;
 
-	let title: string;
+	let named: string;
 	let titleSource: TitleSource;
 	if (deltas.customTitle) {
-		title = firstLineOf(deltas.customTitle);
+		named = deltas.customTitle;
 		titleSource = 'deltaTitle';
 	} else if (header.customTitle) {
-		title = firstLineOf(header.customTitle);
+		named = header.customTitle;
 		titleSource = 'headerTitle';
 	} else if (header.firstRequestText) {
-		title = firstLineOf(header.firstRequestText);
+		named = header.firstRequestText;
 		titleSource = 'firstRequest';
 	} else if (deltas.firstInputText) {
-		title = firstLineOf(deltas.firstInputText);
+		named = deltas.firstInputText;
 		titleSource = 'inputText';
 	} else {
-		title = fallbackId;
+		named = fallbackId;
 		titleSource = 'fallback';
 	}
 
 	const info: ChatSessionInfo = {
 		sessionId: header.sessionId ?? fallbackId,
-		title,
+		title: firstLineOf(named),
+		fullTitle: firstLineOf(named, Infinity),
 		titleSource,
 		createdAt: header.createdAt,
 		lastActivityAt: stat.mtimeMs,

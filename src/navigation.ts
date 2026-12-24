@@ -247,24 +247,34 @@ const FOCUS_GROUP_COMMANDS = [
 
 // a chat editor's tab carries no resource — TabInputKind.Unknown, see sessionsView.ts —
 // so there is no URI to search tabGroups for for the way an ordinary file's editor would
-// be found. label is the only thing on a Tab that says which session it is, so it is the
-// only thing this can match against. two sessions sharing a title (both default-named
-// "New Chat", say) is the one way this focuses the wrong one — the same class of
-// best-effort failure every rung on the ladders above already accepts
-export async function focusOpenTab(label: string): Promise<boolean> {
+// be found. the label is the only thing on a Tab that says which session it is, and it is
+// the session's own title, never one set in this pane. a tab whose input vs code can
+// describe is a file, a diff, a terminal or a webview, so it is not a chat
+//
+// false means "open it by address instead": nothing matched, two tabs did, or the one
+// that did cannot be reached by any command
+export async function focusOpenTab(title: string): Promise<boolean> {
+	// vs code cuts a title it took from the first request at 200 characters
+	const labels = new Set([title.trim(), title.slice(0, 200).trim()]);
 	const groups = vscode.window.tabGroups.all;
-	for (let index = 0; index < groups.length; index++) {
-		const tabIndex = groups[index].tabs.findIndex(tab => tab.label === label);
-		if (tabIndex === -1) {
-			continue;
-		}
-		await vscode.commands.executeCommand(FOCUS_GROUP_COMMANDS[index] ?? 'workbench.action.focusLastEditorGroup');
-		// the group is active now, but not necessarily this tab within it. VS Code only
-		// numbers a group's own tabs 1 through 9 this way — nothing reaches past that
-		if (tabIndex < 9) {
-			await vscode.commands.executeCommand(`workbench.action.openEditorAtIndex${tabIndex + 1}`);
-		}
-		return true;
+	const matches = groups.flatMap((group, index) => group.tabs
+		.map((tab, tabIndex) => ({ tab, index, tabIndex }))
+		.filter(({ tab }) => tab.input === undefined && labels.has(tab.label.trim())));
+	if (matches.length !== 1) {
+		return false;
 	}
-	return false;
+
+	const { tab, index, tabIndex } = matches[0]!;
+	const focusGroup = FOCUS_GROUP_COMMANDS[index]
+		?? (index === groups.length - 1 ? 'workbench.action.focusLastEditorGroup' : undefined);
+	// VS Code only numbers a group's own tabs 1 through 9 — past that the group can be
+	// focused, which is enough only when the tab is already the one showing in it
+	if (!focusGroup || (tabIndex >= 9 && !tab.isActive)) {
+		return false;
+	}
+	await vscode.commands.executeCommand(focusGroup);
+	if (tabIndex < 9) {
+		await vscode.commands.executeCommand(`workbench.action.openEditorAtIndex${tabIndex + 1}`);
+	}
+	return true;
 }
