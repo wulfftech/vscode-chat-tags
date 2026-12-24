@@ -713,7 +713,7 @@ Driven with a real right-click in the harness: at the pointer for a mid-list row
 
 ## Navigation spike
 
-Set `CHAT_TAGS_SPIKE_OUT` to a file path and the extension walks both ladders headlessly, writes a JSON report and closes the window.
+Set `CHAT_TAGS_SPIKE_OUT` to a file path and the extension walks both ladders headlessly, writes a JSON report and closes the window. Both this and the **Run Navigation Spike** command exist in development mode only, so an installed copy cannot be made to close your tabs.
 
 ```bash
 CHAT_TAGS_SPIKE_OUT=/tmp/spike.json code --extensionDevelopmentPath="D:\Code\vscode-chat-tags" --new-window

@@ -51,25 +51,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.commands.registerCommand('chatTags.archiveSession', () => provider.archiveViaPicker()),
 		vscode.commands.registerCommand('chatTags.deleteSession', () => provider.deleteViaPicker()),
 		vscode.commands.registerCommand('chatTags.toggleGroupByCategory', () => toggleList('groupBy')),
-		vscode.commands.registerCommand('chatTags.toggleShowArchived', () => toggleList('showArchived')),
-		vscode.commands.registerCommand('chatTags.runNavigationSpike', async () => {
-			// the new-chat ladder ends on a command that clears the chat widget, so anything
-			// typed and unsent goes with it. the headless path below skips this on purpose
-			const go = await vscode.window.showWarningMessage(
-				'The spike closes every editor tab and starts several chats. Anything typed but unsent in the chat widget is lost.',
-				{ modal: true },
-				'Run Spike'
-			);
-			if (go !== 'Run Spike') {
-				return;
-			}
-			const report = await runNavigationSpike(located, log);
-			log.show(true);
-			vscode.window.showInformationMessage(
-				`Chat Tags spike — open: ${report.verdict} · new chat: ${report.newChat.verdict}`
-			);
-		})
+		vscode.commands.registerCommand('chatTags.toggleShowArchived', () => toggleList('showArchived'))
 	);
+
+	// the spike closes tabs, starts chats and, given the variable, closes the window. it
+	// is for confirming the workbench commands from source, so an install does not have it
+	const development = context.extensionMode === vscode.ExtensionMode.Development;
+	if (development) {
+		void vscode.commands.executeCommand('setContext', 'chatTags.development', true);
+		context.subscriptions.push(
+			vscode.commands.registerCommand('chatTags.runNavigationSpike', async () => {
+				// the new-chat ladder ends on a command that clears the chat widget, so
+				// anything typed and unsent goes with it. the headless path below skips this
+				// on purpose
+				const go = await vscode.window.showWarningMessage(
+					'The spike closes every editor tab and starts several chats. Anything typed but unsent in the chat widget is lost.',
+					{ modal: true },
+					'Run Spike'
+				);
+				if (go !== 'Run Spike') {
+					return;
+				}
+				const report = await runNavigationSpike(located, log);
+				log.show(true);
+				vscode.window.showInformationMessage(
+					`Chat Tags spike — open: ${report.verdict} · new chat: ${report.newChat.verdict}`
+				);
+			})
+		);
+	}
 
 	context.subscriptions.push(
 		vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewType, provider)
@@ -100,7 +110,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// you can't read it when diagnosing why a window came up empty
 	void writeDiagnostics(context, located, log);
 
-	const spikeOut = process.env[SPIKE_OUT_ENV];
+	const spikeOut = development ? process.env[SPIKE_OUT_ENV] : undefined;
 	if (spikeOut) {
 		const report: any = await runNavigationSpike(located, log);
 		if (report.targetSessionId) {

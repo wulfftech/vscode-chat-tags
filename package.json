@@ -18,6 +18,9 @@
 	"engines": {
 		"vscode": "^1.104.0"
 	},
+	"extensionKind": [
+		"ui"
+	],
 	"categories": [
 		"Other"
 	],
@@ -125,7 +128,14 @@
 				"category": "Chat Tags"
 			}
 		],
-		"menus": {},
+		"menus": {
+			"commandPalette": [
+				{
+					"command": "chatTags.runNavigationSpike",
+					"when": "chatTags.development"
+				}
+			]
+		},
 		"configuration": {
 			"title": "Chat Tags",
 			"properties": {

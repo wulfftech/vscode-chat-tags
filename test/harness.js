@@ -58,19 +58,27 @@ const stub = {
 	LanguageModelError,
 	LanguageModelChatMessage: { User: content => ({ content }) },
 	ConfigurationTarget: { Global: 1, Workspace: 2 },
+	ExtensionMode: { Production: 1, Development: 2 },
+	version: 'test',
+	RelativePattern: class { },
 	lm: {
 		selectChatModels: async (selector = {}) => state.models.filter(model =>
 			Object.entries(selector).every(([key, value]) => model[key] === value)),
 		onDidChangeChatModels: () => ({ dispose() { } })
 	},
-	Uri: { parse: uri => uri },
+	Uri: { parse: uri => uri, file: fsPath => ({ fsPath }), joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) },
 	commands: { executeCommand: (...args) => state.execute(...args) },
 	window: {
+		createOutputChannel: () => ({ appendLine() { }, show() { }, dispose() { } }),
+		registerWebviewViewProvider: () => ({ dispose() { } }),
 		tabGroups: { get all() { return state.tabGroups; } },
 		showWarningMessage: async () => undefined,
 		showInformationMessage: async () => undefined
 	},
 	workspace: {
+		createFileSystemWatcher: () => ({
+			onDidCreate() { }, onDidChange() { }, onDidDelete() { }, dispose() { }
+		}),
 		getConfiguration: () => ({
 			get: (key, fallback) => key in state.config ? state.config[key] : fallback
 		})
