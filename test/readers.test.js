@@ -83,6 +83,45 @@ test('a title cut mid-character by the line prefix cap still reads', async t => 
 	assert.match(customTitle, /^é+$/);
 });
 
+const filler = size => s.set(['responderUsername'], 'x'.repeat(size));
+
+test('a rename and a picker move megabytes into the log are still seen', async t => {
+	const file = s.write(t, [
+		s.header({ customTitle: 'Old title', inputState: s.inputState('default', 'First Model', 1000) }),
+		filler(5 * 1024 * 1024),
+		s.set(['customTitle'], 'New title'),
+		s.set(['inputState', 'permissionLevel'], 'autopilot'),
+		s.set(['inputState', 'selectedModel'], s.model('Second Model', 2000)),
+		s.set(['requests', 0, 'promptTokens'], 150)
+	]);
+	const info = await readSession(file);
+	assert.deepStrictEqual(
+		[info.title, info.permissionLevel, info.model.name, info.promptTokens],
+		['New title', 'autopilot', 'Second Model', 150]);
+});
+
+test('a file that grew is read on from where it was, and a half-written record once', async t => {
+	const file = s.write(t, [s.header({ customTitle: 'chat' }), s.append('one')]);
+	assert.strictEqual((await readSession(file)).requestCount, 1);
+
+	const next = s.append('two');
+	fs.appendFileSync(file, next.slice(0, 40));
+	assert.strictEqual((await readSession(file)).requestCount, 2);
+
+	fs.appendFileSync(file, next.slice(40) + '\n' + s.set(['customTitle'], 'renamed') + '\n');
+	const info = await readSession(file);
+	assert.deepStrictEqual([info.requestCount, info.title], [2, 'renamed']);
+});
+
+test('a file rewritten longer than it was is read again from the top', async t => {
+	const file = s.write(t, [s.header({ customTitle: 'before' }), s.append('one')]);
+	await readSession(file);
+
+	s.writeAt(file, [s.header({ customTitle: 'after', requests: [s.turn('one'), s.turn('two'.repeat(200))] })]);
+	const info = await readSession(file);
+	assert.deepStrictEqual([info.title, info.requestCount], ['after', 2]);
+});
+
 // ── what gets summarised ─────────────────────────────────────────────────────
 
 test('the last exchange skips an acknowledgement and reads the newest response', async t => {

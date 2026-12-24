@@ -177,13 +177,14 @@ console.log('a file longer than the forward scan will read:');
 		filler(DELTA_SCAN_CAP),
 		tokens(0, 640000)
 	]);
-	const deltas = await scanSessionDeltas(file);
+	const deltas = await scanSessionDeltas(file, DELTA_SCAN_CAP);
 	check('  the scan reports it stopped early', deltas.truncated, true);
 	check('  and read only what it reached', deltas.promptTokens, 12000);
 
+	// the product's cap is far above this, so the row reads to the end
 	const info = await readSession(file);
-	check('  so the row is given no reading at all', info.promptTokens, undefined);
-	check('  but keeps the model, which does not go stale the same way', info.model?.name, 'Ox Alpha');
+	check('  the row is given the newest reading', info.promptTokens, 640000);
+	check('  and the model', info.model?.name, 'Ox Alpha');
 
 	// the tail scan is what covers this case in the product
 	const scan = await scanTail(file, 0);

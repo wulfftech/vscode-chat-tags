@@ -3,7 +3,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { scanSessionDeltas } from './deltaScan';
+import { continuesFrom, ResumePoint, scanSessionDeltas } from './deltaScan';
 import { readValue, scanHeader } from './headerScan';
 import { normalisePermissionLevel } from './permissions';
 import { readSelectedModel, SelectedModel } from './sessionModel';
@@ -250,12 +250,21 @@ interface CacheEntry {
 	mtimeMs: number;
 	size: number;
 	info: ChatSessionInfo;
+	header: HeaderFields;
+	resume: ResumePoint;
 }
 
-// session files are append-only, so one whose size and mtime both still match the last
-// read cannot have changed. without this every refresh re-read every session in the
-// store, and during an active chat the watcher asks for a refresh on every append
+// one whose size and mtime both still match the last read cannot have changed, and one
+// that has only grown needs only its new bytes read. without this every refresh re-read
+// every session in the store, and during an active chat the watcher asks for a refresh on
+// every append
 const cache = new Map<string, CacheEntry>();
+
+async function readHeader(filePath: string): Promise<HeaderFields> {
+	const { text, truncated } = await probeFirstLine(filePath, HEADER_PREFIX_BYTES);
+	const header = parseSessionHeader(text);
+	return header.parseError && truncated ? scanOversizedHeader(filePath) : header;
+}
 
 // reads one session file, preferring patch-log values over the stale header
 export async function readSession(filePath: string): Promise<ChatSessionInfo> {
@@ -267,12 +276,13 @@ export async function readSession(filePath: string): Promise<ChatSessionInfo> {
 	}
 
 	const fallbackId = path.basename(filePath).replace(/\.jsonl$/, '');
-	const { text: headerLine, truncated } = await probeFirstLine(filePath, HEADER_PREFIX_BYTES);
-	let header = parseSessionHeader(headerLine);
-	if (header.parseError && truncated) {
-		header = await scanOversizedHeader(filePath);
-	}
-	const deltas = await scanSessionDeltas(filePath);
+	// vs code rewriting the file shows as a shorter one, or as different bytes where the
+	// last read stopped, and then nothing carried over still holds
+	const carried = cached && stat.size > cached.size && await continuesFrom(filePath, cached.resume)
+		? cached
+		: undefined;
+	const header = carried?.header ?? await readHeader(filePath);
+	const deltas = await scanSessionDeltas(filePath, undefined, carried?.resume);
 
 	const requestCount = header.requestCount + deltas.appendedRequests;
 
@@ -317,7 +327,7 @@ export async function readSession(filePath: string): Promise<ChatSessionInfo> {
 		parseError: header.parseError
 	};
 
-	cache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, info });
+	cache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, info, header, resume: deltas.resume });
 	return info;
 }
 

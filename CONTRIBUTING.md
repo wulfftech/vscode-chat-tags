@@ -73,7 +73,7 @@ A store is not always this machine's 66 files and 113 MB. A report from a 614-fi
 
 **The fan-out is bounded.** `listSessions` ran `Promise.all` across the directory, so 614 files were read simultaneously, each holding a 256 KB buffer and its own transient strings. Six overlapping scans of a 96 MB store peaked at 872 MB RSS. Bounded to eight at a time, the same six peak at 100 MB.
 
-**Unchanged sessions are not re-read.** The files are append-only, so a size and mtime that both still match mean the last read still stands. Repeat scans of that store drop from ~140 ms to nothing.
+**Unchanged sessions are not re-read, and grown ones are read on.** A size and mtime that both still match mean the last read still stands, and repeat scans of that store drop from ~140 ms to nothing. A file that has grown is read from where the last read stopped. That rests on the bytes just ahead of that point being the same ones: VS Code rewriting the file (see above) changes them or shortens it, and the file is then read from the top.
 
 **The watcher is debounced and the scan is single-flight.** A live chat appends to its session file continuously and every append is a watcher event, so refreshes stacked — a second full fan-out starting on top of the first, which is what actually took the host down. Events now collapse into one scan after 400 ms, and a refresh arriving mid-scan queues exactly one more pass rather than starting its own.
 
@@ -665,12 +665,12 @@ Measured across a real 49 MB session: it climbs within a turn as tool results ac
 
 | Reader | Sees | Used for |
 |---|---|---|
-| `scanSessionDeltas` | forward from the start, 4 MB cap | the model, and the prompt size while the file is small enough |
+| `scanSessionDeltas` | forward, the whole log once and then only what was added | the model and the prompt size |
 | `SessionLiveTracker` | the last 256 KB at startup, then every appended byte | the prompt size, including while it moves |
 
 The forward pass already ran for the title, so the model costs nothing and rides the same mtime-and-size cache. The tail pass is the only one that can watch a number change, which is the entire point of this reading.
 
-**A truncated forward scan drops its prompt size on the floor.** Past the byte cap the last record read is an *early* one, and an early prompt size does not merely lack precision — it says a chat is a tenth full when it is nearly out of room. So `readSession` returns it only when `truncated` is false, and the tail pass covers the rest. The model is kept either way, because a model name one change behind is a much smaller lie than a wrong percentage.
+**The forward scan reads the whole log.** It once stopped at 4 MB, and a rename or a picker moved later than that was never seen. A ceiling of 256 MB remains against a pathological file. Past it the last record read is an *early* one, and an early prompt size says a chat is a tenth full when it is nearly out of room, so `readSession` returns it only when `truncated` is false, and the tail pass covers the rest. The model is kept either way, because a model name one change behind is a much smaller lie than a wrong percentage.
 
 ### The needle
 
@@ -681,7 +681,7 @@ Counted two ways over the session files on this machine, raw byte search against
 ### What it deliberately does not say
 
 - **A chat whose provider never reported a size gets the model alone.** Eighteen of the 59 sessions here carry a count; the other 41 say nothing and nothing is invented for them.
-- **Two of those eighteen start blank.** Their newest measurement sits 3.6 MB and 13.7 MB back from the end of the file, past both the 256 KB seed window and the 4 MB forward cap. They fill in the moment the chat next writes anything.
+- **Two of those eighteen start blank.** Their newest measurement sits 3.6 MB and 13.7 MB back from the end of the file, past the 256 KB seed window; the forward pass now reads that far. They fill in the moment the chat next writes anything.
 - **A fork names no model.** VS Code writes `inputState` *after* the requests array, so a fork's embedded history pushes it past the header prefix cap, and only a delta can recover it. One such file on this machine has a usable token count and no model — and draws no chip, because a raw token count with no window to measure it against is not a context reading.
 
 ### The colour is not the obvious token

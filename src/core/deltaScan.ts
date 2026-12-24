@@ -8,14 +8,18 @@ import { readSelectedModel, SelectedModel } from './sessionModel';
 // after the kind:0 header every line is a patch record:
 //   {"kind":1,"k":["customTitle"],"v":"..."}  set value at path k
 //   {"kind":2,"k":["requests"],"v":[...]}     append to array at path k
-// the header is written once at creation and never rewritten — a 954-line session
-// reports zero requests and no title there, so anything user-visible comes from here
-// the records we want are short and early; the huge ones are request appends whose
-// payload we do not need, so we read only the first slice of each line
+// the header is a snapshot — a 954-line session reports zero requests and no title there,
+// so anything user-visible comes from here. the records we want are short, and can sit
+// anywhere in the file: a rename or a picker moved an hour in is past megabytes of
+// history. so the whole log is read once, and after that only what was added to it. the
+// huge records are request appends whose payload we do not need, so only the first slice
+// of each line is decoded
 
 const PREFIX_BYTES = 2048;
-const DEFAULT_MAX_SCAN_BYTES = 4 * 1024 * 1024;
+// a ceiling against a pathological file, not a limit anyone with real data should reach
+const DEFAULT_MAX_SCAN_BYTES = 256 * 1024 * 1024;
 const CHUNK_BYTES = 256 * 1024;
+const ANCHOR_BYTES = 64;
 
 export interface DeltaScanResult {
 	customTitle?: string;
@@ -34,6 +38,32 @@ export interface DeltaScanResult {
 	// cap the last record read is an old one rather than the current one, and a stale
 	// context reading is worse than none. the live tail scan covers the rest
 	promptTokens?: number;
+}
+
+// where a scan stopped, so that the next one reads only what was added since
+export interface ResumePoint {
+	// just past the last complete line
+	offset: number;
+	// the bytes ahead of it. an append cannot change them and a rewritten file will
+	anchor: Buffer;
+	// everything found up to there
+	found: DeltaScanResult;
+}
+
+async function anchorAt(handle: fs.promises.FileHandle, offset: number): Promise<Buffer> {
+	const anchor = Buffer.alloc(Math.min(ANCHOR_BYTES, offset));
+	const { bytesRead } = await handle.read(anchor, 0, anchor.length, offset - anchor.length);
+	return anchor.subarray(0, bytesRead);
+}
+
+// whether the file has only been appended to since the point was taken
+export async function continuesFrom(filePath: string, point: ResumePoint): Promise<boolean> {
+	const handle = await fs.promises.open(filePath, 'r');
+	try {
+		return point.offset > 0 && point.anchor.equals(await anchorAt(handle, point.offset));
+	} finally {
+		await handle.close();
+	}
 }
 
 const RECORD_HEAD = /^\{"kind":(\d+),"k":\[([^\]]*)\]/;
@@ -162,13 +192,15 @@ function parsedValueOf(line: string): unknown {
 	}
 }
 
-// pulls the few fields the UI needs out of a session file
-// stops after maxScanBytes so one 50mb session cannot stall a refresh
+// pulls the few fields the UI needs out of a session file, from the top or from where an
+// earlier scan of the same file stopped
 export async function scanSessionDeltas(
 	filePath: string,
-	maxScanBytes = DEFAULT_MAX_SCAN_BYTES
-): Promise<DeltaScanResult> {
-	const result: DeltaScanResult = { appendedRequests: 0, truncated: false };
+	maxScanBytes = DEFAULT_MAX_SCAN_BYTES,
+	since?: ResumePoint
+): Promise<DeltaScanResult & { resume: ResumePoint }> {
+	const result: DeltaScanResult = since ? { ...since.found } : { appendedRequests: 0, truncated: false };
+	let resume: ResumePoint;
 
 	const handle = await fs.promises.open(filePath, 'r');
 	try {
@@ -181,8 +213,10 @@ export async function scanSessionDeltas(
 		// cap are stepped over rather than kept, and never become a string
 		const prefix = Buffer.allocUnsafe(PREFIX_BYTES);
 		let prefixLength = 0;
-		let position = 0;
-		let firstLineSkipped = false;
+		let position = since?.offset ?? 0;
+		let firstLineSkipped = position > 0;
+		// just past the last newline seen, which is as far as anything is settled
+		let settled = position;
 
 		while (position < maxScanBytes) {
 			const { bytesRead } = await handle.read(buffer, 0, CHUNK_BYTES, position);
@@ -214,12 +248,16 @@ export async function scanSessionDeltas(
 				}
 				prefixLength = 0;
 				cursor = newline + 1;
+				settled = position - bytesRead + cursor;
 			}
 		}
 
 		if (position >= maxScanBytes) {
 			result.truncated = true;
-		} else if (prefixLength > 0 && firstLineSkipped) {
+		}
+		// taken before the unfinished last record, which the next scan will read again
+		resume = { offset: settled, anchor: await anchorAt(handle, settled), found: { ...result } };
+		if (!result.truncated && prefixLength > 0 && firstLineSkipped) {
 			// a file that does not end on a newline still has a record worth reading
 			consider(decodePrefix(prefix, prefixLength), result);
 		}
@@ -227,7 +265,7 @@ export async function scanSessionDeltas(
 		await handle.close();
 	}
 
-	return result;
+	return { ...result, resume };
 }
 
 function decodePrefix(prefix: Buffer, length: number): string {
