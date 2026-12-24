@@ -240,6 +240,8 @@ export class SubtitleService implements vscode.Disposable {
 				raw += chunk;
 				// the answer is a few words; anything longer is the model ignoring the brief
 				if (raw.length > 400) {
+					// leaving the loop only stops the reading. cancelling stops the billing
+					source.cancel();
 					break;
 				}
 			}
