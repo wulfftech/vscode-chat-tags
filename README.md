@@ -34,7 +34,7 @@ So this sits next to the real list, reads the same files off disk, and draws the
 
 ## What the colours mean
 
-Two signals. They never fight, because they're on different axes. That's basically the whole design.
+Three signals. They never fight, because they're on different axes. That's basically the whole design.
 
 | Signal | Carries | How it reads |
 |---|---|---|
@@ -115,7 +115,7 @@ Both numbers come out of the chat's own file. The name is whatever the model pic
 
 Past three-quarters full it goes amber, past nine-tenths it goes red. That is the point where a long chat starts quietly dropping its own early history, so you see it on the list instead of discovering it in an answer.
 
-Plenty of chats will show a model and no percentage. Only some providers write a prompt size into the session file at all; where none was ever written, none is invented. The other blank case is a session large enough that its newest measurement sits past the cheap read - it fills in the moment that chat next says anything.
+Plenty of chats will show a model and no percentage. Only some providers write a prompt size into the session file at all; where none was ever written, none is invented. The other blank case is a very large session, a file past 256 MB or a rewritten history past 64 MB - it fills in the moment that chat next records a size.
 
 ## Ordering and grouping
 
@@ -347,7 +347,7 @@ Every one is a real VS Code setting, so the pane and the Settings UI are two win
 ## Install
 
 ```bash
-code --install-extension chat-tags-0.11.1.vsix
+code --install-extension wulfftech.chat-tags
 ```
 
 The Chat Tags icon shows up in the activity bar. Every activation writes where it found your sessions to `globalStorage/wulfftech.chat-tags/last-activation.json` - read that first when a window comes up empty, before you start blaming anything else.

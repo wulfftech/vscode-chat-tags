@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.17.2
+
+- A failed automatic subtitle now retries after 1, 5 and 15 minutes and then waits for the chat to change, instead of sending another billable request every 20 seconds.
+- More credentials are masked before a prompt is sent: bare `TOKEN=` and `SECRET=` names, `name: value` and JSON forms, quoted values with spaces, whole private key blocks, passwords in URLs and `Basic` auth.
+- **Automatic** model choice matches cheap families as whole words, so a Gemini model no longer counts as `mini`.
+- An automatic subtitle no longer replaces one you typed while it was being written, and text added during a run gets picked up by the next one.
+- A runaway answer is now cancelled rather than just ignored.
+- `chatTags.autoSubtitle` and `chatTags.subtitleModel` are read from your user settings only, so a workspace can no longer switch billable calls on, and pane controls now change a setting where the workspace holds it.
+- The Command Palette generate commands ask before replacing a title or subtitle you wrote.
+- Chats whose history VS Code has rewritten keep their subtitles, permission pill and model, and renames or picker changes late in a long chat are no longer missed.
+- The status line for a very large chat is read from its end, not its middle.
+- Chats archived in VS Code are all picked up now, not just the first few dozen, so the first load after updating may archive more of them.
+- The first chat in a folder that had none now appears without reloading the window.
+- A multi-root window with no chats no longer lists another window's chats.
+- Chat Tags now runs on your own machine in Remote-SSH, WSL and container windows, which is where VS Code keeps chat history.
+- Clicking an open chat with a long or renamed title finds its tab, and no longer jumps to an unrelated tab with the same label.
+- A slow new chat no longer opens a second one, though where VS Code opens it in the chat view, moving it to a tab now takes about 4 seconds.
+- **Rename in VS Code…** offers the whole title rather than a cut-off one, and cancelling it keeps yours.
+- **Dedicated right column** no longer collapses a split layout that already has a column on the right.
+- A row no longer stays on "working" when the last write of a turn lands during a refresh.
+- A chat that only quotes the auto-approve command no longer shows **Auto-approving**.
+- Menus, pickers and half-typed fields are no longer closed or saved early by the list repainting.
+- Opening a title or subtitle and leaving it unchanged no longer marks it as written by you.
+- Category, **Archive** and **Restore** on a ticked row now apply to every ticked chat.
+- The diagnostic **Run Navigation Spike** command is no longer included in installs.
+- A session file that cannot be read is logged once, not on every refresh.
+
 ## 0.17.1
 
 - **+** opens one chat now, not two. `newLocalChat` started landing its tab straight in the editor as of VS Code 1.135.0, so the move that used to be needed after it was quietly starting a second, unrelated chat instead — and sometimes leaving neither one focused. The move only runs now if nothing has landed yet.
