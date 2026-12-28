@@ -165,6 +165,8 @@ A mixed selection gets both buttons, each counting only the chats it would actua
 
 The `⋯` or right-click menu of a ticked row does the same: a category, **Archive** or **Restore** from there applies to the whole set. **Rename** and **Delete** still act on the one row.
 
+**Archive all…**, in the sort menu and the Command Palette, archives every chat this window lists after asking once. To undo it, tick the **Archived** heading and **Restore N**, with **Show archived** on.
+
 A plain click still opens a chat, and doing that abandons the selection - the same bargain every list on your desktop makes.
 
 ## Archiving and deleting

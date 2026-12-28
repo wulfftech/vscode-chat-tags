@@ -296,6 +296,12 @@
 		addChoice(popover, 'Show model and context', settings.showModel,
 			() => send({ type: 'setSetting', key: 'showModel', value: !settings.showModel }));
 
+		// absent when it would move nothing, like the bulk buttons. the host asks first
+		if (state.sessions.some(session => !session.archived)) {
+			popover.appendChild(el('div', 'sep'));
+			addAction(popover, 'Archive all…', () => send({ type: 'archiveAll' }), 'plain');
+		}
+
 		placePopover(popover, spot);
 	}
 

@@ -52,6 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.commands.registerCommand('chatTags.regenerateTitle', () => provider.generateViaPicker('title')),
 		vscode.commands.registerCommand('chatTags.renameInVsCode', () => provider.renameViaPicker()),
 		vscode.commands.registerCommand('chatTags.archiveSession', () => provider.archiveViaPicker()),
+		vscode.commands.registerCommand('chatTags.archiveAll', () => provider.archiveAll()),
 		vscode.commands.registerCommand('chatTags.deleteSession', () => provider.deleteViaPicker()),
 		vscode.commands.registerCommand('chatTags.toggleGroupByCategory', () => toggleList('groupBy')),
 		vscode.commands.registerCommand('chatTags.toggleShowArchived', () => toggleList('showArchived'))

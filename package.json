@@ -113,6 +113,11 @@
 				"category": "Chat Tags"
 			},
 			{
+				"command": "chatTags.archiveAll",
+				"title": "Archive All Sessions",
+				"category": "Chat Tags"
+			},
+			{
 				"command": "chatTags.deleteSession",
 				"title": "Delete Session",
 				"category": "Chat Tags"

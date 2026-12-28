@@ -408,6 +408,8 @@ Each button counts only what it would actually move, and is absent when that cou
 
 `probe:archive` covers both, including the count each returns, that the seed's one-way flag is never set by a hand archive, and that archiving and categorising stay on separate axes.
 
+**Archive all** is `setArchivedMany` over the whole list, behind a modal in the host so the palette entry asks too. It writes only Chat Tags' own flag: see [writing is shut](#writing-is-shut-reading-is-open). It takes what this window lists, so chats from other folders stay as they were. The modal and the menu entry have not been seen in a live window.
+
 ### Not stealing the click, again
 
 The bulk actions ride on top of two gestures that already existed on a row, and both had to keep working:

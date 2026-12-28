@@ -488,6 +488,28 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 		}
 	}
 
+	// every chat this window lists, in Chat Tags' own archive. VS Code's is not written
+	async archiveAll(): Promise<void> {
+		if (!this.sessions.length) {
+			await this.refresh();
+		}
+		const ids = this.sessions
+			.filter(session => !this.tags.meta(session.sessionId).archivedAt)
+			.map(session => session.sessionId);
+		if (!ids.length) {
+			return;
+		}
+		const answer = await vscode.window.showWarningMessage(
+			`Archive ${ids.length} ${ids.length === 1 ? 'chat' : 'chats'}? Nothing is deleted.`,
+			{ modal: true },
+			'Archive All'
+		);
+		if (answer === 'Archive All') {
+			const changed = await this.tags.setArchivedMany(ids, true);
+			this.log.appendLine(`[bulk] archived all: ${changed}`);
+		}
+	}
+
 	async deleteViaPicker(): Promise<void> {
 		const sessionId = await this.pickSession('Delete which session? This cannot be undone.');
 		if (sessionId) {
@@ -524,6 +546,9 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 				);
 				return;
 			}
+			case 'archiveAll':
+				await this.archiveAll();
+				return;
 			case 'setCategoryMany':
 				await this.tags.setCategoryMany(
 					Array.isArray(message.sessionIds) ? message.sessionIds : [],
