@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+
+- With Settings Sync on, your categories, their order and which chat is in which now follow you to your other machines. Titles, subtitles, archive and read state stay on the machine. Change the same thing on two machines and the later change wins; categories made separately on each are all kept. Both machines need this version.
+
 ## 0.17.2
 
 - A failed automatic subtitle now retries after 1, 5 and 15 minutes and then waits for the chat to change, instead of sending another billable request every 20 seconds.

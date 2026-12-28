@@ -329,6 +329,23 @@ A keyboard move repaints the panel, which destroys the handle that has focus - t
 
 Verified in the browser harness, not in a live VS Code window. A real mouse drag through the harness emitted the right move; the drop-line placement, the no-op suppression, the escape and click-only exits, every keyboard case and the focus restoration were driven with scripted pointer and key events against the real compiled `view.js`. Reversing the stored order and rebuilding the harness confirmed both the group headings and the row menu follow it. VS Code's own webview host and screen-reader behaviour were not exercised.
 
+## Categories across machines
+
+`setKeysForSync` names one key, `chatTags.categorySync`. `sessionMeta` is not synced as it stands: it also holds titles and subtitles, which are written from chat content.
+
+Read out of the shipped Settings Sync code:
+
+| What it does | What follows |
+|---|---|
+| Extension state travels with the Extensions resource, and is applied only where the installed version matches the one that wrote it | Both machines need the same version |
+| A synced key changed on both sides takes the remote value whole | Every entry is dated, and each machine keeps its own copy in `chatTags.categoryLog` to merge back in |
+| A synced key the remote does not have is removed locally | The same copy restores it |
+| Nothing tells the extension a value changed | `TagStore.reconcile` runs at activation, on every scan and on the repaint timer |
+
+`categorySync.ts` holds the merge: newest entry wins per category and per chat, deletes and "no category" are entries too, and entries from before the dates existed are settled by content. `categories` and `sessionMeta.categoryId` stay what the pane reads and are rewritten from the merged doc. A reconcile with nothing new writes nothing, or two machines would keep uploading at each other.
+
+Not checked against a live sync between two machines.
+
 ## Dragging a chat into another group
 
 The list is one flat run of `<li>`s - headings and rows in draw order - so a group owns everything from its own heading down to the next one. `groupUnder()` walks that run and returns the heading owning the first node whose bottom is past the pointer, which handles the pointer being on a heading, on a row, above the list or below the last row without any of them being special cases.

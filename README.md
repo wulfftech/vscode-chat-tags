@@ -136,6 +136,17 @@ With the list in groups, a chat moves between them by being dragged there. Pick 
 
 A row still opens the chat when you click it. A press only becomes a drag once the pointer has moved far enough that it cannot have been meant as a click, and the click that would otherwise follow the drop is thrown away - releasing a chat onto a heading should not also fold that heading away.
 
+## Categories on your other machines
+
+With Settings Sync on, categories (name, colour, order) and which chat is in which follow you. Nothing else does: titles, subtitles, archive and read state stay where they are.
+
+| Case | Result |
+|---|---|
+| Same chat or category changed on two machines | The later change wins |
+| Categories made on each machine before syncing | All kept, so two with one name both turn up |
+| Machines on different Chat Tags versions | Waits until both match |
+| A chat that only exists on one machine | Its category shows only there |
+
 ## Selecting more than one
 
 Ctrl-click (⌘-click) rows to tick them, shift-click for a run, or hit the tick that appears on any group heading to take the whole group - collapsed groups included, since the heading knows its chats whether or not their rows are drawn. The heading's box fills in solid when all of a group is ticked and shows a dash when only some of it is.
@@ -328,7 +339,7 @@ Titles and subtitles get edited through their pencils, or by double-clicking the
 
 | Control | Backed by |
 |---|---|
-| Category order, colour, name, delete | Extension global state |
+| Category order, colour, name, delete | Extension global state, carried by Settings Sync |
 | When a session is clicked | `chatTags.openTarget` |
 | Width (dedicated column only) | `chatTags.dedicatedColumnRatio` |
 | Bright while active for | `chatTags.activeSeconds` |

@@ -112,7 +112,8 @@ function memento() {
 	const values = new Map();
 	return {
 		get: (key, fallback) => values.has(key) ? values.get(key) : fallback,
-		update: async (key, value) => { values.set(key, value); }
+		update: async (key, value) => { values.set(key, value); },
+		setKeysForSync() { }
 	};
 }
 

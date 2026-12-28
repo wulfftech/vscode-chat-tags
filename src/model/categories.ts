@@ -3,6 +3,7 @@
 
 import * as vscode from 'vscode';
 import { SubtitleMode } from '../core/subtitleText';
+import { CategoryDoc, canonical, mergeDocs, stamp } from './categorySync';
 
 // categories and per-session metadata live in globalState, not workspaceState —
 // session ids are uuids and unique across workspaces, and empty-window sessions
@@ -14,6 +15,10 @@ const BASELINE_KEY = 'chatTags.baselineAt';
 // one flat list of collapsed group ids: real categories use their own id, and the two
 // pseudo-groups that have no Category behind them get fixed sentinels
 const COLLAPSED_GROUPS_KEY = 'chatTags.collapsedGroups';
+// the one key settings sync carries, and this machine's own copy of it. a sync replaces
+// the first and leaves the second, which is what there is to merge back in from
+export const SYNC_KEY = 'chatTags.categorySync';
+const SYNC_LOCAL_KEY = 'chatTags.categoryLog';
 
 export interface Category {
 	id: string;
@@ -119,16 +124,94 @@ export class TagStore {
 		this._onDidChange.fire();
 	}
 
+	// the stored keys above are what the pane reads. everything that changes a category or
+	// an assignment goes through here, so it is dated and published for the other machines
+	private currentDoc(): CategoryDoc {
+		const doc = mergeDocs(
+			this.memento.get<CategoryDoc>(SYNC_LOCAL_KEY),
+			this.memento.get<CategoryDoc>(SYNC_KEY)
+		);
+		// anything stored before there was a doc joins it undated, so any later choice wins
+		for (const { id, name, colour } of this.categories) {
+			doc.categories[id] ??= { at: 0, name, colour };
+			if (!doc.order.ids.includes(id)) {
+				doc.order.ids.push(id);
+			}
+		}
+		for (const [sessionId, { categoryId }] of Object.entries(this.allMeta)) {
+			if (categoryId) {
+				doc.chats[sessionId] ??= { at: 0, categoryId };
+			}
+		}
+		return doc;
+	}
+
+	// writes the doc and what it means for this machine, skipping whatever already says so.
+	// every update is started before the first await, so nothing can land in between
+	private async write(doc: CategoryDoc): Promise<boolean> {
+		const writes: Thenable<void>[] = [];
+		const empty = !Object.keys(doc.categories).length && !Object.keys(doc.chats).length;
+		for (const key of [SYNC_LOCAL_KEY, SYNC_KEY]) {
+			if (!empty && canonical(this.memento.get(key)) !== canonical(doc)) {
+				writes.push(this.memento.update(key, doc));
+			}
+		}
+		let changed = false;
+
+		const categories = doc.order.ids.flatMap(id => {
+			const entry = doc.categories[id];
+			return entry && !entry.deleted ? [{ id, name: entry.name ?? '', colour: entry.colour ?? '' }] : [];
+		});
+		if (canonical(categories) !== canonical(this.categories)) {
+			writes.push(this.memento.update(CATEGORIES_KEY, categories));
+			changed = true;
+		}
+
+		const meta = { ...this.allMeta };
+		let moved = false;
+		for (const [sessionId, { categoryId }] of Object.entries(doc.chats)) {
+			const target = categoryId && !doc.categories[categoryId]?.deleted ? categoryId : undefined;
+			if (meta[sessionId]?.categoryId !== target) {
+				meta[sessionId] = { ...meta[sessionId], categoryId: target };
+				moved = true;
+			}
+		}
+		if (moved) {
+			writes.push(this.memento.update(SESSION_META_KEY, meta));
+			changed = true;
+		}
+
+		await Promise.all(writes);
+		return changed;
+	}
+
+	// takes in whatever a sync brought. there is no event for that, so the pane asks
+	async reconcile(): Promise<void> {
+		if (await this.write(this.currentDoc())) {
+			this._onDidChange.fire();
+		}
+	}
+
 	async createCategory(name: string, colour: string): Promise<Category> {
 		const category: Category = { id: makeId(), name, colour };
-		await this.memento.update(CATEGORIES_KEY, [...this.categories, category]);
+		const doc = this.currentDoc();
+		doc.categories[category.id] = { at: stamp(), name, colour };
+		doc.order.ids.push(category.id);
+		await this.write(doc);
 		this._onDidChange.fire();
 		return category;
 	}
 
 	async updateCategory(id: string, changes: Partial<Omit<Category, 'id'>>): Promise<void> {
-		const next = this.categories.map(entry => entry.id === id ? { ...entry, ...changes } : entry);
-		await this.memento.update(CATEGORIES_KEY, next);
+		const doc = this.currentDoc();
+		const entry = doc.categories[id];
+		if (entry && !entry.deleted) {
+			const next = { ...entry, ...changes };
+			if (canonical(next) !== canonical(entry)) {
+				doc.categories[id] = { ...next, at: stamp(entry.at) };
+			}
+		}
+		await this.write(doc);
 		this._onDidChange.fire();
 	}
 
@@ -159,21 +242,23 @@ export class TagStore {
 		if (next.every((entry, index) => entry.id === current[index]?.id)) {
 			return;
 		}
-		await this.memento.update(CATEGORIES_KEY, next);
+		const doc = this.currentDoc();
+		const ids = next.map(entry => entry.id);
+		doc.order = { at: stamp(doc.order.at), ids: [...new Set([...ids, ...doc.order.ids])] };
+		await this.write(doc);
 		this._onDidChange.fire();
 	}
 
 	async deleteCategory(id: string): Promise<void> {
-		await this.memento.update(CATEGORIES_KEY, this.categories.filter(entry => entry.id !== id));
-
+		const doc = this.currentDoc();
+		doc.categories[id] = { at: stamp(doc.categories[id]?.at), deleted: true };
 		// drop the assignment too, or sessions keep pointing at a category that's gone
-		const meta = { ...this.allMeta };
-		for (const [sessionId, entry] of Object.entries(meta)) {
+		for (const [sessionId, entry] of Object.entries(doc.chats)) {
 			if (entry.categoryId === id) {
-				meta[sessionId] = { ...entry, categoryId: undefined };
+				doc.chats[sessionId] = { at: stamp(entry.at), categoryId: null };
 			}
 		}
-		await this.memento.update(SESSION_META_KEY, meta);
+		await this.write(doc);
 
 		// its group can't be collapsed once it no longer exists
 		await this.setGroupCollapsed(id, false);
@@ -199,7 +284,7 @@ export class TagStore {
 	}
 
 	async setCategory(sessionId: string, categoryId: string | undefined): Promise<void> {
-		await this.patchMeta(sessionId, { categoryId });
+		await this.setCategoryMany([sessionId], categoryId);
 	}
 
 	async setArchived(sessionId: string, archived: boolean): Promise<void> {
@@ -233,20 +318,22 @@ export class TagStore {
 	}
 
 	async setCategoryMany(sessionIds: string[], categoryId: string | undefined): Promise<number> {
-		const meta = { ...this.allMeta };
+		const doc = this.currentDoc();
 		let changed = 0;
 		for (const sessionId of sessionIds) {
-			const entry = meta[sessionId] ?? {};
-			if (entry.categoryId === categoryId) {
+			// both, so a choice that matches what is on screen still beats one a sync has
+			// brought in and the pane has not drawn yet
+			if (this.meta(sessionId).categoryId === categoryId
+				&& (doc.chats[sessionId]?.categoryId ?? undefined) === categoryId) {
 				continue;
 			}
-			meta[sessionId] = { ...entry, categoryId };
+			doc.chats[sessionId] = { at: stamp(doc.chats[sessionId]?.at), categoryId: categoryId ?? null };
 			changed++;
 		}
 		if (!changed) {
 			return 0;
 		}
-		await this.memento.update(SESSION_META_KEY, meta);
+		await this.write(doc);
 		this._onDidChange.fire();
 		return changed;
 	}
@@ -277,6 +364,13 @@ export class TagStore {
 	// deleting a session leaves its metadata behind pointing at nothing, and the memento
 	// is never swept otherwise
 	async forget(sessionId: string): Promise<void> {
+		const doc = this.currentDoc();
+		const assigned = doc.chats[sessionId];
+		if (assigned?.categoryId) {
+			// or the next sync would hand the deleted chat its category back
+			doc.chats[sessionId] = { at: stamp(assigned.at), categoryId: null };
+			await this.write(doc);
+		}
 		const meta = { ...this.allMeta };
 		if (!(sessionId in meta)) {
 			return;

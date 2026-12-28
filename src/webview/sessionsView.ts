@@ -141,6 +141,8 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 
 		this.timer = setInterval(() => {
 			if (this.view?.visible) {
+				// a settings sync writes underneath us and says nothing
+				void this.tags.reconcile();
 				this.post();
 			}
 		}, REPAINT_INTERVAL_MS);
@@ -186,6 +188,7 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private async scan(): Promise<void> {
+		await this.tags.reconcile();
 		const perDirectory = await Promise.all(this.directories.map(dir => listSessions(dir, {
 			onParseError: ({ filePath, fileSize, parseError }) => {
 				const seen = `${filePath}|${fileSize}`;

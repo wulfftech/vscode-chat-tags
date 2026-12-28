@@ -16,7 +16,7 @@ const { activate } = require('../out/extension');
 
 const SPIKE = 'chatTags.runNavigationSpike';
 
-async function activated(t, extensionMode) {
+async function activated(t, extensionMode, setKeysForSync = () => { }) {
 	const dir = s.directory(t);
 	const commands = [];
 	const context = {
@@ -24,7 +24,7 @@ async function activated(t, extensionMode) {
 		extensionUri: {},
 		storageUri: { fsPath: path.join(dir, 'workspaceStorage', 'abc', 'ext') },
 		globalStorageUri: { fsPath: path.join(dir, 'globalStorage', 'ext') },
-		globalState: h.memento(),
+		globalState: { ...h.memento(), setKeysForSync },
 		subscriptions: []
 	};
 	const contexts = [];
@@ -51,4 +51,11 @@ test('the diagnostic spike is only there when running from source', async t => {
 
 test('the extension runs beside the chat files, which a remote window keeps local', () => {
 	assert.deepStrictEqual(manifest.extensionKind, ['ui']);
+});
+
+test('only the category key is handed to settings sync', async t => {
+	const synced = [];
+	const context = await activated(t, h.stub.ExtensionMode.Production, keys => synced.push([...keys]));
+	assert.ok(context);
+	assert.deepStrictEqual(synced, [['chatTags.categorySync']]);
 });

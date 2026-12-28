@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { ResolvedLocations, resolveSessionDirectories } from './core/locations';
 import { listSessions } from './core/sessions';
 import { prepareForOpen, readListPreferences, writeSetting } from './layout';
-import { TagStore } from './model/categories';
+import { SYNC_KEY, TagStore } from './model/categories';
 import { openSession } from './navigation';
 import { runLayoutSpike, runNewSessionSpike, runSpike } from './spike';
 import { SubtitleService } from './subtitles';
@@ -26,7 +26,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		development: context.extensionMode === vscode.ExtensionMode.Development
 	});
 
+	// only categories travel. titles, subtitles and archive state stay on this machine
+	context.globalState.setKeysForSync([SYNC_KEY]);
 	const tags = new TagStore(context.globalState);
+	await tags.reconcile();
 	await tags.ensureBaseline();
 	context.subscriptions.push(tags);
 
