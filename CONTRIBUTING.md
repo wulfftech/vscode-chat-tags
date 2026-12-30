@@ -412,10 +412,11 @@ Each button counts only what it would actually move, and is absent when that cou
 
 ### Not stealing the click, again
 
-The bulk actions ride on top of two gestures that already existed on a row, and both had to keep working:
+The bulk actions ride on top of three gestures that already existed on a row, and all of them had to keep working:
 
 - **A plain click still opens the chat**, and abandons the selection while it does. That is the bargain every list on this desktop makes.
 - **Dragging a ticked row carries the whole set.** Leaving the other nineteen behind is the surprising reading of that gesture. `dragged()` returns the set if the row under the pointer is in it, else just that row, and the chip says `N chats` instead of a title.
+- **Right-clicking a ticked row, or its `⋯`, speaks for the set**, for the same reason. A category or **No category** goes to every ticked chat and leaves them ticked. **Archive** or **Restore** takes its direction from the row used, counts only the chats it would move, and clears the selection. **Rename in VS Code…** and **Delete…** stay on the one row: each ends in a VS Code dialog about one chat. An unticked row's menu leaves the set alone.
 
 Verified in the browser harness, not in a live VS Code window. Sixteen cases through dispatched events against the real compiled `view.js`: group tick and untick, tri-state coverage, ctrl-click, shift-range, a range crossing a group boundary, a mixed live/archived selection producing `Archive 1 / Restore 2`, both actions' message shapes, Clear, Escape, a plain click clearing the set, ctrl+Enter from the keyboard, dragging one of a ticked set (`setCategoryMany` ×6, chip reads "6 chats", six rows dimmed), dragging one outside it (single `setCategory`, set untouched), a collapsed group ticking whole, and the post-drop click being swallowed exactly once.
 

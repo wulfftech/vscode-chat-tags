@@ -148,3 +148,23 @@ test('the menu of a ticked row acts on every ticked row', () => {
 	]);
 	assert.strictEqual(page.find('.row[data-selected="true"]'), null);
 });
+
+test('the row used decides which way a mixed selection goes, from its button too', () => {
+	const { page, row } = pane();
+	page.post(state({ sessions: [session('a'), session('b', { archived: true }), session('c', { archived: true })] }, { showArchived: true }));
+	for (const id of ['a', 'b', 'c']) { page.click(row(id), { ctrlKey: true }); }
+
+	page.click(row('b').querySelector('.actions'));
+	page.click(page.findText('.popover button', 'Restore 2'));
+	assert.deepStrictEqual(page.sent, [{ type: 'setArchivedMany', sessionIds: ['b', 'c'], archived: false }]);
+});
+
+test('an unticked row\'s menu leaves the selection alone', () => {
+	const { page, row } = pane();
+	page.click(row('a'), { ctrlKey: true });
+	page.click(row('b'), { ctrlKey: true });
+	page.emit(row('c'), 'contextmenu');
+	page.click(page.findText('.popover button', 'Archive'));
+	assert.deepStrictEqual(page.sent, [{ type: 'setArchived', sessionId: 'c', archived: true }]);
+	assert.ok(row('a').dataset.selected && row('b').dataset.selected);
+});
