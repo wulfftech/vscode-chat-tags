@@ -661,7 +661,21 @@ The model state is the one needle whose meaning is the byte *after* it, which ma
 
 A turn stays open forever if the window that opened it went away - the result that would have closed it never gets written. Fifteen sessions on this disk are sitting like that, and `npm run probe` prints the youngest, currently sixty hours stale.
 
-So `sessionsView` only reads a turn as live when the file has also moved inside `chatTags.recentMinutes`. That knob rather than `activeSeconds`, because a single long tool call can leave a genuinely working chat silent for minutes and a row that stops pulsing halfway through a build is worse than one that keeps going a little long.
+So `liveTurn` only reads a turn as live when the file has also moved inside `chatTags.recentMinutes`. That knob rather than `activeSeconds`, because a single long tool call can leave a genuinely working chat silent for minutes and a row that stops pulsing halfway through a build is worse than one that keeps going a little long.
+
+A parked turn is the exception: it gets 12 hours (`WAITING_MS`), or `recentMinutes` if that is longer. Nothing is written while a confirmation sits, so the shorter cutoff took **Needs input** away from the one person it was for, somebody who had walked off. The price is that a window closed mid-confirmation can show the pill for up to 12 hours.
+
+### Where the two defaults came from
+
+`activeSeconds` (45) and `recentMinutes` (10) were first picked by eye. Checked on 2026-12-30 against 508 requests in 122 session files from one machine, May to November, and kept:
+
+| Measure | Result |
+|---|---|
+| Turns that never went 10 minutes without a model round | 89%. At 30 minutes it is 93% |
+| Terminal commands longer than 10 minutes | 2 of 5,694 |
+| What `activeSeconds` changes | The dot's opacity on a row that isn't working, 100% or 88% |
+
+The quiet stretches are estimated from the timestamps of model rounds, since the file keeps no record of when it was written. No confirmation wait was recorded in that sample, so the 12 hours is a choice rather than a measurement.
 
 ### What the seed does and doesn't buy
 
@@ -754,8 +768,6 @@ The new-chat ladder needs a second measure, because only its first rung lands a 
 The verdict is read off the top rung alone. `newSession` stops at the first command that doesn't throw, so a rung 1 that resolves and does nothing reports success while the fallbacks below it never run.
 
 ## Still open
-
-Activity decay works, but `chatTags.activeSeconds` and `chatTags.recentMinutes` were picked by eye rather than by watching real usage. If a row reads as "active" when it plainly isn't, that's the knob. `recentMinutes` now does a second job as the cutoff between a turn in flight and one a dead window left open, and that side of it has three orders of magnitude of headroom on this machine - so if the two uses ever want different numbers, this is the one to split.
 
 The rename route has been read out of the 1.135.0 bundle and not yet watched in a live window. The argument shape, the prefill and the branch it takes are all verified against the shipped code; that the box appears where it should and the tab relabels behind it is still an inference.
 

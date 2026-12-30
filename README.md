@@ -84,7 +84,7 @@ Two things had to be handled:
 
 A reopened session lies about old turns. Open a chat that's been sitting for months and it re-emits `4` for every request still holding a "Continue to iterate?" widget nobody ever clicked. All of them land after their own result, which is the only thing separating them from a live one. So a state record only counts while a turn is actually open.
 
-A turn left open is not the same as a turn in flight. Close a window mid-answer and the result that would have closed the turn never gets written, so it stays open for good. The state only reads as live when the file has also moved inside `chatTags.recentMinutes`.
+A turn left open is not the same as a turn in flight. Close a window mid-answer and the result that would have closed the turn never gets written, so it stays open for good. **Working** only reads as live when the file has also moved inside `chatTags.recentMinutes`. A chat waiting for you writes nothing until you answer, so **Needs input** lasts 12 hours, or `chatTags.recentMinutes` if that is longer.
 
 One limit: a chat that was already mid-answer when the window opened is read from the tail of its file, which covers the common case and not a turn whose opening request is megabytes back. It sorts itself out on the next message either way.
 

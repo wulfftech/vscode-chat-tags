@@ -4,7 +4,7 @@
 import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { readArchivedSessionIds, stateDbBeside } from '../core/archiveSeed';
-import { ChatSessionInfo, activityStateOf, compareSessions, listSessions } from '../core/sessions';
+import { ChatSessionInfo, activityStateOf, compareSessions, listSessions, liveTurn } from '../core/sessions';
 import { PALETTE, TagStore } from '../model/categories';
 import { OpenTarget, prepareForOpen, readActivityThresholds, readListPreferences, readPreferences, readSubtitlePreferences, writeSetting, writeTarget } from '../layout';
 import { deleteSession, focusOpenTab, newSession, openSession, renameSession } from '../navigation';
@@ -301,13 +301,11 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 		const inFlight = new Set(this.subtitles.inFlight);
 		const all: RenderedSession[] = this.sessions.map(session => {
 			const meta = this.tags.meta(session.sessionId);
-			// a turn that has gone quiet for longer than 'recent' is not in flight, it is
-			// abandoned — a window closed mid-answer never writes the result that would
-			// have closed it. all twelve sessions sitting turn-open on this machine were
-			// at least a day stale, so the cutoff has room to spare
-			const turn = now - session.lastActivityAt <= thresholds.recentMs
-				? this.liveState.openTurn(session.sessionId)
-				: undefined;
+			// a turn that has gone quiet too long is not in flight, it is abandoned — a
+			// window closed mid-answer never writes the result that would have closed it.
+			// all twelve sessions sitting turn-open on this machine were at least a day
+			// stale, so both cutoffs have room to spare
+			const turn = liveTurn(this.liveState.openTurn(session.sessionId), now - session.lastActivityAt, thresholds);
 			return {
 				sessionId: session.sessionId,
 				title: meta.title ?? session.title,

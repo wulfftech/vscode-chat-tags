@@ -143,3 +143,34 @@ test('settings that start billable calls cannot come from a workspace', () => {
 		assert.strictEqual(properties[key].scope, 'application', key);
 	}
 });
+
+test('needs input outlasts a turn that has only gone quiet', async t => {
+	const dir = s.directory(t);
+	const working = [s.header({ sessionId: 'working' }), s.append('go on then')];
+	const waiting = [s.header({ sessionId: 'waiting' }), s.append('go on then'),
+		s.set(['requests', 0, 'modelState'], { value: 4 })];
+	const age = (name, lines, minutes) => {
+		const file = s.writeAt(path.join(dir, `${name}.jsonl`), lines);
+		const then = new Date(Date.now() - minutes * 60_000);
+		fs.utimesSync(file, then, then);
+	};
+	const { provider } = pane(t, [dir]);
+	let rows;
+	provider.view = { webview: { postMessage: async message => { rows = message.sessions; } } };
+	const turns = async minutes => {
+		age('working', working, minutes);
+		age('waiting', waiting, minutes);
+		await provider.refresh();
+		return ['working', 'waiting'].map(id => rows.find(row => row.sessionId === id).turn);
+	};
+
+	assert.deepStrictEqual(await turns(9), ['working', 'waiting']);
+	assert.deepStrictEqual(await turns(11), [undefined, 'waiting']);
+	assert.deepStrictEqual(await turns(11 * 60), [undefined, 'waiting']);
+	assert.deepStrictEqual(await turns(13 * 60), [undefined, undefined]);
+
+	// a recentMinutes set longer than the twelve hours still wins
+	h.state.config.recentMinutes = 1440;
+	t.after(() => { delete h.state.config.recentMinutes; });
+	assert.deepStrictEqual(await turns(13 * 60), ['working', 'waiting']);
+});

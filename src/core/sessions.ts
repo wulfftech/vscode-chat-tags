@@ -6,6 +6,7 @@ import * as path from 'path';
 import { continuesFrom, ResumePoint, scanSessionDeltas } from './deltaScan';
 import { readValue, scanHeader } from './headerScan';
 import { normalisePermissionLevel } from './permissions';
+import type { OpenTurn } from './sessionLive';
 import { readSelectedModel, SelectedModel } from './sessionModel';
 
 // session files are jsonl — a kind:0 snapshot then patch records. the snapshot goes
@@ -407,6 +408,21 @@ export function activityStateOf(
 		return 'recent';
 	}
 	return 'idle';
+}
+
+// a chat parked on a confirmation writes nothing while it waits, and it waits longest when
+// you have walked away, so it outlasts a turn that has merely gone quiet. not for ever:
+// a window closed mid-confirmation leaves the same file behind
+const WAITING_MS = 12 * 60 * 60_000;
+
+// the open turn a row may still show. past its window it was abandoned, not in flight
+export function liveTurn(
+	open: OpenTurn | undefined,
+	age: number,
+	thresholds: ActivityThresholds = DEFAULT_THRESHOLDS
+): OpenTurn | undefined {
+	const limit = open === 'waiting' ? Math.max(thresholds.recentMs, WAITING_MS) : thresholds.recentMs;
+	return age <= limit ? open : undefined;
 }
 
 export type SortKey = 'activity' | 'created';
