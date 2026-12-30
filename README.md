@@ -44,7 +44,7 @@ Three signals. They never fight, because they're on different axes. That's basic
 
 The left border means exactly one thing: something happened in that session since you last opened it, and it has stopped happening. Attention rows also get max wash, a full-strength dot with a halo, and a heavier title. Nothing else in the view draws a left border, so it can never mean two things at once.
 
-Open the session and it clears. **Mark all read** turns up in the toolbar only while there's something to mark, because a button that does nothing is just decoration.
+Open the session and it clears, unless the chat is waiting for your answer: that one stays lit until you give it. **Mark all read** turns up in the toolbar only while there's something to mark, because a button that does nothing is just decoration.
 
 First run stamps a baseline timestamp. Without it every session you've ever opened lights up as unread on install day, which is a hell of a way to say hello.
 

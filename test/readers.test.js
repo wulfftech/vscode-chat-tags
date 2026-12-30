@@ -251,3 +251,19 @@ test('session addresses round-trip and permission spellings are folded', () => {
 	assert.strictEqual(normalisePermissionLevel('allowAll'), 'autoApprove');
 	assert.strictEqual(normalisePermissionLevel('somethingNew'), 'somethingNew');
 });
+
+test('a turn parked before the file was rewritten ends only if the snapshot says so', async t => {
+	const parked = async (...requests) => {
+		const file = s.write(t, [s.header({}), s.append('x'.repeat(2000)), s.set(['requests', 0, 'modelState'], { value: 4 })]);
+		const before = await scanTail(file, 0);
+		assert.strictEqual(before.open, 'waiting');
+		s.writeAt(file, [s.header({ requests })]);
+		const after = await scanTail(file, before.offset, before.open);
+		assert.strictEqual(after.offset, fs.statSync(file).size);
+		return after.open;
+	};
+
+	assert.strictEqual(await parked(s.turn('go', 'done', { result: { timings: {} } })), undefined);
+	assert.strictEqual(await parked(s.turn('go')), 'waiting');
+	assert.strictEqual(await parked(s.turn('go', 'done', { result: {} }), s.turn('again')), 'waiting');
+});

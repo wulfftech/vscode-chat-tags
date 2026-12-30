@@ -4,7 +4,7 @@
 
 - With Settings Sync on, your categories, their order and which chat is in which now follow you to your other machines. Titles, subtitles, archive and read state stay on the machine. Change the same thing on two machines and the later change wins; categories made separately on each are all kept. Both machines need this version.
 - **Archive all…**, in the sort menu and the Command Palette, archives every chat in the list after asking once. It is Chat Tags' own archive, so nothing is deleted and VS Code's list is unchanged.
-- **Needs input** now stays for 12 hours, instead of going after `chatTags.recentMinutes` (10 by default) while the chat was still waiting for you.
+- **Needs input** now stays for 12 hours, instead of going after `chatTags.recentMinutes` (10 by default) while the chat was still waiting for you. Once you have opened it, it keeps its highlight and stops counting as new.
 
 ## 0.17.2
 

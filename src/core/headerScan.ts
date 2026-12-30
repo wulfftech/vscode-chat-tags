@@ -21,6 +21,8 @@ export interface HeaderRequest {
 	text?: Span;
 	isSystemInitiated?: Span;
 	promptTokens?: Span;
+	// written once the answer is over
+	result?: Span;
 	// the elements of the response array, oldest first, trailing ones only
 	parts: Span[];
 }
@@ -216,7 +218,7 @@ export async function scanHeader(filePath: string, maxBytes = MAX_HEADER_SCAN_BY
 		}
 
 		const request = scan.requests[index] ??= { parts: [] };
-		if (path.length === 4 && (inner === 'isSystemInitiated' || inner === 'promptTokens')) {
+		if (path.length === 4 && (inner === 'isSystemInitiated' || inner === 'promptTokens' || inner === 'result')) {
 			request[inner] = span;
 		} else if (path.length === 5 && inner === 'message' && leaf === 'text') {
 			request.text = span;

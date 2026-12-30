@@ -665,6 +665,8 @@ So `liveTurn` only reads a turn as live when the file has also moved inside `cha
 
 A parked turn is the exception: it gets 12 hours (`WAITING_MS`), or `recentMinutes` if that is longer. Nothing is written while a confirmation sits, so the shorter cutoff took **Needs input** away from the one person it was for, somebody who had walked off. The price is that a window closed mid-confirmation can show the pill for up to 12 hours.
 
+A parked row keeps its border for as long as it keeps the pill, but it stops counting as new once opened: the toolbar count and **Mark all read** go by `isUnread`, which opening a chat does settle.
+
 ### Where the two defaults came from
 
 `activeSeconds` (45) and `recentMinutes` (10) were first picked by eye. Checked on 2026-12-30 against 508 requests in 122 session files from one machine, May to November, and kept:
@@ -673,7 +675,7 @@ A parked turn is the exception: it gets 12 hours (`WAITING_MS`), or `recentMinut
 |---|---|
 | Turns that never went 10 minutes without a model round | 89%. At 30 minutes it is 93% |
 | Terminal commands longer than 10 minutes | 2 of 5,694 |
-| What `activeSeconds` changes | The dot's opacity on a row that isn't working, 100% or 88% |
+| What `activeSeconds` changes | At the defaults, the dot's opacity on a row that is neither working nor asking for you: 100% or 88% |
 
 The quiet stretches are estimated from the timestamps of model rounds, since the file keeps no record of when it was written. No confirmation wait was recorded in that sample, so the 12 hours is a choice rather than a measurement.
 

@@ -168,3 +168,19 @@ test('an unticked row\'s menu leaves the selection alone', () => {
 	assert.deepStrictEqual(page.sent, [{ type: 'setArchived', sessionId: 'c', archived: true }]);
 	assert.ok(row('a').dataset.selected && row('b').dataset.selected);
 });
+
+test('a chat waiting for you stays lit, and is new only until you have seen it', () => {
+	const { page, row } = pane();
+	const parked = needsAttention => state({ sessions: [session('a', { turn: 'waiting', needsAttention }), session('b')] });
+	const toolbar = () => [page.find('.toolbar .count').textContent, Boolean(page.findText('.toolbar button', '✓ Mark all read'))];
+	const tooltip = () => row('a').querySelector('.title').title;
+
+	page.post(parked(true));
+	assert.deepStrictEqual(toolbar(), ['1 new · 2', true]);
+	assert.strictEqual(tooltip(), 'New activity since you last opened this');
+
+	page.post(parked(false));
+	assert.deepStrictEqual(toolbar(), ['2', false]);
+	assert.ok(!tooltip());
+	assert.strictEqual(row('a').dataset.attention, 'true');
+});

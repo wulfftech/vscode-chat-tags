@@ -835,7 +835,13 @@
 	// to swallow, so it never counts as wanting you — and a chat parked on a confirmation
 	// always does, even in the seconds after you opened it
 	function wantsAttention(session) {
-		return session.turn === 'waiting' || (session.needsAttention && session.turn !== 'working');
+		return session.turn === 'waiting' || isUnread(session);
+	}
+
+	// what the count and Mark all read speak for. opening a chat settles this, so a parked
+	// one you have already seen stays lit without being new
+	function isUnread(session) {
+		return session.needsAttention && session.turn !== 'working';
 	}
 
 	// the workbench's own name for it: requestNeedsInput is what puts the Needs Input
@@ -946,7 +952,7 @@
 		const title = el('span', 'title', session.title);
 		if (session.turn === 'working') {
 			title.title = 'Working on it now';
-		} else if (wants) {
+		} else if (isUnread(session)) {
 			title.title = 'New activity since you last opened this';
 		}
 		if (session.titleOverridden) {
@@ -1592,7 +1598,7 @@
 		const live = state.sessions.filter(session => !session.archived);
 		const archived = state.sessions.filter(session => session.archived);
 		// archived rows are out of sight by definition, so they don't get to ask for you
-		const unread = live.filter(wantsAttention).length;
+		const unread = live.filter(isUnread).length;
 
 		root.appendChild(selected.size ? buildSelectionBar() : buildToolbar(live, unread));
 
