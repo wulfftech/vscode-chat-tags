@@ -83,7 +83,7 @@ The old skip carried a correctness bug as well. `skipToNextLine` consumed the `k
 
 Two things write a large first line: **forking a chat**, which persists the cloned conversation as one `kind:0` line with no patch lines after it, and **the rewrite above**. Either one can run to tens of megabytes, far past the 512 KB the strict parse will read. It then lands mid-object, `JSON.parse` throws, and the session would come back with zero requests and no title, which is exactly what an untouched chat looks like.
 
-`headerScan.ts` walks the line instead. It tracks depth, keys and string/escape state over the raw bytes, notes where the few wanted values sit (`customTitle`, `sessionId`, `creationDate`, `inputState.permissionLevel` and `selectedModel`, and per request the message text, `promptTokens` and the response parts), and only those are read back and parsed. String content is jumped over with `Buffer.indexOf`, so a payload never becomes a JS string. The walk stops at 64 MB, matching the ceiling in `archiveSeed.ts`; a walk that hit it offers no prompt size and nothing to summarise, because what it reached is the oldest part.
+`headerScan.ts` walks the line instead. It tracks depth, keys and string/escape state over the raw bytes, notes where the few wanted values sit (`customTitle`, `sessionId`, `creationDate`, `inputState.permissionLevel` and `selectedModel`, and per request the message text, `promptTokens`, the result and the response parts), and only those are read back and parsed. String content is jumped over with `Buffer.indexOf`, so a payload never becomes a JS string. The walk stops at 64 MB, matching the ceiling in `archiveSeed.ts`; a walk that hit it offers no prompt size and nothing to summarise, because what it reached is the oldest part.
 
 VS Code writes `inputState` *before* `requests`, so nothing about the header's order can be assumed beyond what the walk finds. A small file that is genuinely malformed still fails as before: the walk only runs when the strict parse failed *and* the header read hit its byte cap rather than finding a newline.
 
@@ -638,6 +638,8 @@ APPEND   [N:modelState{4}  N:modelState{0}]*   N:result   N:modelState{1|2|3}
 ```
 
 so the scan arms on an append, disarms on a result or a terminal state, and only lets a `modelState` speak while armed.
+
+A rewrite takes all of those records away at once. When the file is shorter than the offset held, `stillOpen` asks the newest request in the snapshot: a `result` ends the turn, and none leaves it as it was, because the snapshot writes running and parked turns alike as cancelled. The scan then reads from the top, for whatever was appended behind the snapshot, and says nothing about approval.
 
 Reopening an old session re-emits `value:4` for turns that closed hours ago - `isPendingConfirmation` reads `!isUsed` on confirmation parts, and a "Continue to iterate?" widget nobody ever clicked stays unused forever. The largest session here emitted seven of them in one burst on reload, plus a re-written result for an older index. Every one of them lands *after* its own result, which is the only thing separating them from a live confirmation, and the arming rule is what throws them out.
 

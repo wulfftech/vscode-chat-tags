@@ -216,7 +216,9 @@ console.log('replayed as appends rather than read in one pass:');
 
 console.log('a file shorter than the offset we hold:');
 {
-	const file = writeFixture('shrunk.jsonl', [append(), result(0), state(0, 1)]);
+	// a snapshot whose newest request has no result yet
+	const file = path.join(dir, 'shrunk.jsonl');
+	fs.writeFileSync(file, HEADER.replace('"requests":[]', '"requests":[{"requestId":"r"}]') + '\n');
 	const scan = await scanTail(file, fs.statSync(file).size + 5000, 'working');
 	check('  turn state is carried rather than invented', scan.open, 'working');
 	check('  offset resyncs to the new end', scan.offset, fs.statSync(file).size);

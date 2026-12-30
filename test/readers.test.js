@@ -267,3 +267,27 @@ test('a turn parked before the file was rewritten ends only if the snapshot says
 	assert.strictEqual(await parked(s.turn('go')), 'waiting');
 	assert.strictEqual(await parked(s.turn('go', 'done', { result: {} }), s.turn('again')), 'waiting');
 });
+
+test('what was appended behind a rewritten snapshot is still read', async t => {
+	const done = s.turn('go', 'done', { result: {} });
+	const file = s.write(t, [s.header({}), s.append('x'.repeat(4000)), s.set(['requests', 0, 'modelState'], { value: 4 })]);
+	const before = await scanTail(file, 0);
+	const read = async (lines, from = before.offset, open = before.open) => {
+		s.writeAt(file, lines);
+		return scanTail(file, from, open);
+	};
+
+	// still open in the snapshot, finished behind it
+	const ended = await read([s.header({ requests: [s.turn('go')] }), s.set(['requests', 0, 'result'], {})]);
+	assert.strictEqual(ended.open, undefined);
+	// finished in the snapshot, and a new request behind it
+	assert.strictEqual((await read([s.header({ requests: [done] }), s.append('again')])).open, 'working');
+	// an approval marker in replayed history is not a live one
+	assert.strictEqual((await read([s.header({ requests: [done] }), s.respond(0, [s.terminalCall(true)])])).approving, undefined);
+
+	// caught before the first line was whole, then whole
+	fs.writeFileSync(file, s.header({ requests: [done] }).slice(0, 200));
+	const half = await scanTail(file, before.offset, before.open);
+	assert.deepStrictEqual([half.open, half.offset], ['waiting', 0]);
+	assert.strictEqual((await read([s.header({ requests: [done] })], half.offset, half.open)).open, undefined);
+});

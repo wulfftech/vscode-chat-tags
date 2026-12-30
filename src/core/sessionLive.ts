@@ -104,15 +104,20 @@ export interface TailScan {
 	offset: number;
 }
 
-// a turn still open when vs code folded the log into one snapshot. its records are gone
-// from the tail, so only the newest request in the snapshot can say whether it finished.
-// forgetting the turn outright would lose a live one: long turns are what fill the log
+// a turn still open when vs code folded the log into one snapshot. its records are gone,
+// so only the newest request in the snapshot can say whether it finished. forgetting the
+// turn outright would lose a live one: long turns are what fill the log
 async function stillOpen(filePath: string, open?: OpenTurn): Promise<OpenTurn | undefined> {
 	if (!open) {
 		return undefined;
 	}
-	const { requests } = await scanHeader(filePath);
-	return requests[requests.length - 1]?.result ? undefined : open;
+	const { requests, complete } = await scanHeader(filePath);
+	// a snapshot caught half written says nothing yet
+	if (!complete) {
+		return open;
+	}
+	const newest = requests[requests.length - 1];
+	return newest && !newest.result ? open : undefined;
 }
 
 // reads the bytes appended since `from`. session files grow by appending, so this costs the
@@ -122,13 +127,16 @@ export async function scanTail(filePath: string, from: number, open?: OpenTurn):
 	const handle = await fs.promises.open(filePath, 'r');
 	try {
 		const { size } = await handle.stat();
-		if (size === from) {
-			return { open, offset: from };
+		// shorter than last time means truncated or rewritten, and offset 0 with a turn open
+		// means the last look caught a rewrite before its first line was whole. either way
+		// the snapshot is asked first, then whatever has been appended behind it is read
+		const rewritten = size < from || (from === 0 && open !== undefined);
+		if (rewritten) {
+			open = await stillOpen(filePath, open);
+			from = 0;
 		}
-		if (size < from) {
-			// shorter than last time means truncated or rewritten. resync to the new end
-			// rather than replaying history that belongs to a window which has gone
-			return { open: await stillOpen(filePath, open), offset: size };
+		if (size <= from) {
+			return { open, offset: from };
 		}
 
 		// the search stays on the raw bytes instead of decoding to a string. every needle
@@ -214,7 +222,8 @@ export async function scanTail(filePath: string, from: number, open?: OpenTurn):
 		}
 
 		return {
-			approving,
+			// a rewritten file is history again, and an old marker in it is not a live approval
+			approving: rewritten ? undefined : approving,
 			open,
 			promptTokens,
 			offset: lastNewline === -1 ? from : lastNewline + 1
